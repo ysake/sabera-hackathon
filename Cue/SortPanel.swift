@@ -4,6 +4,8 @@ import VisionKit
 import AVFoundation
 
 struct SortPanel: View {
+    @Environment(\.scenePhase) private var phase
+    @State private var previousIdleTimer: Bool?
     let commands: CommandManager?
     @State private var mode = SortMode.phone
     @State private var sessions: [SortMode: Sorting] = [:]
@@ -113,7 +115,13 @@ struct SortPanel: View {
                     .font(.caption).foregroundStyle(.secondary)
             }.padding()
         }.navigationTitle("仕分け").navigationBarTitleDisplayMode(.inline)
-        .onAppear { active = true }
+        .onAppear {
+            active = true
+            keepAwake(phase == .active)
+        }
+        .onChange(of: phase) { _, next in
+            keepAwake(active && next == .active)
+        }
         .task {
             guard DataScannerViewController.isSupported else { error = "この端末は読み取り非対応です"; return }
             allowed = await AVCaptureDevice.requestAccess(for: .video)
@@ -121,7 +129,22 @@ struct SortPanel: View {
         }
         .onChange(of: mode) { resetParcel() }
         .onChange(of: commands == nil) { if commands == nil && glasses { resetParcel() } }
-        .onDisappear { active = false; clear() }
+        .onDisappear {
+            active = false
+            keepAwake(false)
+            clear()
+        }
+    }
+
+    private func keepAwake(_ enabled: Bool) {
+        let app = UIApplication.shared
+        if enabled {
+            if previousIdleTimer == nil { previousIdleTimer = app.isIdleTimerDisabled }
+            app.isIdleTimerDisabled = true
+        } else if let previousIdleTimer {
+            app.isIdleTimerDisabled = previousIdleTimer
+            self.previousIdleTimer = nil
+        }
     }
 
     func row(_ name: String, _ m: Metrics) -> some View {
