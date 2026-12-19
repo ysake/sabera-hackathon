@@ -1,0 +1,3 @@
+[submodule "official-samples"]
+	path = official-samples
+	url = https://github.com/jig-SABERA/sabera-sdk.git
