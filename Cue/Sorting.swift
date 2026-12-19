@@ -114,7 +114,7 @@ struct Sorting {
     var awaitingShelf: Bool { parcel != nil && !confirmed }
     private var start = 0.0
     enum Event: Equatable {
-        case guide(String), wrong(String), done, busy, unknown, idle
+        case guide(String), wrong(String), done, alreadyConfirmed, busy, unknown, idle
     }
     mutating func cancel() {
         parcel = nil
@@ -144,6 +144,8 @@ struct Sorting {
             metrics.errors += 1
             return .wrong(target)
         }
+        // A stationary or briefly lost shelf QR must not restart the success display.
+        if confirmed { return .alreadyConfirmed }
         if !counted {
             metrics.count += 1
             metrics.seconds += now - start

@@ -3,6 +3,7 @@ import SaberaAppSDK
 
 // One centered, high-contrast bitmap per update. Reuse the same canvas slot.
 enum GlassSign {
+    static let imageID: Int32 = 0
     static func send(_ text: String, to commands: CommandManager) {
         let w = 480, h = 224
         var pixels = [UInt8](repeating: 0, count: w * h)
@@ -55,6 +56,6 @@ enum GlassSign {
         }
         let bytes = KotlinByteArray(size: Int32(pixels.count))
         for i in pixels.indices where pixels[i] >= 128 { bytes.set(index: Int32(i), value: -1) }
-        commands.sendCanvasImage(id: 0, x: 48, y: 68, width: Int32(w), height: Int32(h), grayscale: bytes)
+        commands.sendCanvasImage(id: imageID, x: 48, y: 68, width: Int32(w), height: Int32(h), grayscale: bytes)
     }
 }

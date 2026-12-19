@@ -168,7 +168,10 @@ struct SortPanel: View {
         guiding = false
         timer?.cancel()
         timer = nil
-        if canvasVisible { commands?.clearCanvas() }
+        if canvasVisible {
+            commands?.removeCanvasImage(id: GlassSign.imageID)
+            commands?.clearCanvas()
+        }
         else if glasses && !destination.isEmpty { commands?.sendEmptyScreenContent(content: " ") }
         canvasVisible = false
         destination = ""
@@ -247,12 +250,14 @@ struct SortPanel: View {
                 destination = "○"
                 display(destination, on: commands)
                 timer = Task { @MainActor in
-                    do { try await Task.sleep(for: .milliseconds(950)) } catch { return }
+                    do { try await Task.sleep(for: .seconds(1)) } catch { return }
+                    guard !Task.isCancelled, destination == "○" else { return }
                     clear()
                 }
             } else { clear() }
-            hint = "✓ 照合完了　次の荷物へ"
+            hint = mode == .fixed ? "次の商品、または棚をスキャン" : "✓ 照合完了　次の荷物へ"
             feedback.notificationOccurred(.success)
+        case .alreadyConfirmed: return
         case .busy: hint = "照合中です。先に棚を読み取ってください"
         case .unknown: hint = "未登録のコードです"
         case .idle: hint = "先に荷物をスキャン"
