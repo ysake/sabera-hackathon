@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<title>Cue｜棚と荷物の切り離し用ラベル</title>
+<style>
+@page {size:A4 portrait;margin:12mm}
+body{margin:0;font-family:system-ui,sans-serif;text-align:center}
+section{break-inside:avoid}
+section+section{break-before:page}
+h1{font-size:6mm;margin:0;padding:4mm}
+p{font-size:4mm;margin:0 0 4mm}
+main{display:grid;grid-template-columns:repeat(2,86mm);justify-content:center}
+article{box-sizing:border-box;border:.25mm dashed #aaa; height:78mm;display:flex;align-items:center;justify-content:center;flex-direction:column}
+img{width:58mm;height:58mm;image-rendering:pixelated}
+b{font-size:14mm;line-height:16mm}
+@media screen{section{padding:16px}body{background:#eee}article{background:white}}
+@media print{button{display:none}}
+</style>
+<button onclick="window.print()">A4・片面で印刷</button>
+<script>
+for (const [title,note,ids] of [
+  ['棚','切り離し、上段 A1・B1・C1、下段 A2・B2・C2 の順に貼ってください。',['SA1','SB1','SC1','SA2','SB2','SC2']],
+  ['荷物','切り離し、箱ごとに1枚ずつ貼ってください。',['P01','P02','P03','P04','P05','P06']]
+]) {
+  const page = document.createElement('section')
+  page.innerHTML = '<h1>Cue　'+title+'</h1><p>'+note+'</p><main>'+ids.map(id =>
+    '<article><img src="labels/'+id+'.png" alt="'+id+'"><b>'+id.replace(/^S/,'')+'</b></article>'
+  ).join('')+'</main>'
+  document.body.append(page)
+}
+</script>
+</html>

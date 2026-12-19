@@ -15,6 +15,8 @@ struct SortPanel: View {
     @State private var timer: Task<Void, Never>?
     @State private var active = false
     @State private var guiding = false
+    @AppStorage("largeSigns") private var largeSigns = true
+    @State private var canvasVisible = false
     private var current: Sorting { sessions[mode] ?? Sorting() }
 
     var body: some View {
@@ -24,8 +26,10 @@ struct SortPanel: View {
                     ForEach(SortMode.allCases, id: \.self) { option in
                         Text(option.rawValue).tag(option)
                     }
-                }.pickerStyle(.segmented).disabled(current.parcel != nil)
+                }.pickerStyle(.segmented).disabled(current.parcel != nil || destination == "○")
                 if glasses {
+                    Toggle("眼鏡に大きく表示", isOn: $largeSigns)
+                        .disabled(current.parcel != nil || !destination.isEmpty)
                     Text(mode == .fixed ? "SABERA · 棚の中央から見た方向を表示" : "SABERA · 棚のQRにカメラを向けて誘導")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
@@ -96,8 +100,20 @@ struct SortPanel: View {
         guiding = false
         timer?.cancel()
         timer = nil
-        if glasses && !destination.isEmpty { commands?.sendEmptyScreenContent(content: " ") }
+        if canvasVisible { commands?.clearCanvas() }
+        else if glasses && !destination.isEmpty { commands?.sendEmptyScreenContent(content: " ") }
+        canvasVisible = false
         destination = ""
+    }
+
+    func display(_ text: String, on commands: CommandManager) {
+        if largeSigns {
+            GlassSign.send(text, to: commands)
+            canvasVisible = true
+        } else {
+            commands.enterEmptyScreenPage()
+            commands.sendEmptyScreenContent(content: text)
+        }
     }
 
     func guide(_ parcel: String, _ direction: String?) {
@@ -110,7 +126,7 @@ struct SortPanel: View {
         guiding = true
         timer?.cancel()
         destination = "\(direction)   \(shelf)"
-        commands.sendEmptyScreenContent(content: destination)
+        display(destination, on: commands)
         timer = Task { @MainActor in
             do { try await Task.sleep(for: .seconds(2)) } catch { return }
             clear()
@@ -141,10 +157,7 @@ struct SortPanel: View {
                 text = (wrong ? "× " : "") + arrow + "  " + shelf
             }
             destination = mode == .camera ? (wrong ? "棚が違います" : "眼鏡に送信") : text
-            if glasses {
-                commands?.enterEmptyScreenPage()
-                commands?.sendEmptyScreenContent(content: text)
-            }
+            if glasses, let commands { display(text, on: commands) }
             if wrong { feedback.notificationOccurred(.error) }
             else { UIImpactFeedbackGenerator(style: .medium).impactOccurred() }
             timer = Task { @MainActor in
@@ -152,7 +165,16 @@ struct SortPanel: View {
                 clear()
             }
         case .done:
-            clear()
+            timer?.cancel()
+            guiding = false
+            if glasses, let commands {
+                destination = "○"
+                display(destination, on: commands)
+                timer = Task { @MainActor in
+                    do { try await Task.sleep(for: .milliseconds(950)) } catch { return }
+                    clear()
+                }
+            } else { clear() }
             hint = "✓ 照合完了　次の荷物へ"
             feedback.notificationOccurred(.success)
         case .busy: hint = "照合中です。先に棚を読み取ってください"
