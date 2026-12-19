@@ -14,7 +14,7 @@
 SwiftUI、iOS 18.2 以上、[SABERA App SDK](https://sdk.sabera.glass/) 1.3.1。実機ビルドには Xcode 27.1 RC を使用しました。
 
 ```sh
-git clone --branch codex/1-handheld-sort --recurse-submodules https://github.com/ysake/sabera-hackathon.git
+git clone --recurse-submodules https://github.com/ysake/sabera-hackathon.git
 cd sabera-hackathon
 open Cue.xcodeproj
 ```

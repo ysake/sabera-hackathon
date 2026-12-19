@@ -33,9 +33,9 @@
 
 ## 開発資料
 
-- [SABAKERUのソースコード](https://github.com/ysake/sabera-hackathon/tree/codex/1-handheld-sort) · [実装PR #2](https://github.com/ysake/sabera-hackathon/pull/2)
-- [ビルド方法・商品登録・机上デモ](https://github.com/ysake/sabera-hackathon/blob/codex/1-handheld-sort/docs/guide.md)
-- [アプリ構成とSABERA App SDKの役割](https://github.com/ysake/sabera-hackathon/blob/codex/1-handheld-sort/docs/architecture.md)
-- [固定案内の検証](https://github.com/ysake/sabera-hackathon/blob/codex/1-handheld-sort/docs/validation-fixed.md) · [カメラ誘導との比較](https://github.com/ysake/sabera-hackathon/blob/codex/1-handheld-sort/docs/validation-camera.md)
+- [SABAKERUのソースコード](Cue/) · [実装PR #2](https://github.com/ysake/sabera-hackathon/pull/2)
+- [ビルド方法・商品登録・机上デモ](docs/guide.md)
+- [アプリ構成とSABERA App SDKの役割](docs/architecture.md)
+- [固定案内の検証](docs/validation-fixed.md) · [カメラ誘導との比較](docs/validation-camera.md)
 
 ysake · [SABERA 1 DAY HACKATHON](https://vrtokyo.connpass.com/event/413668/) · 2026年12月19日
