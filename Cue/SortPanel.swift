@@ -316,7 +316,15 @@ struct SortPanel: View {
             timer = Task { @MainActor in
                 do { try await Task.sleep(for: .seconds(1)) } catch { return }
                 guard !Task.isCancelled, destination == "○" else { return }
+                let retryCanvas = canvasVisible
                 clear()
+                // A new scan or reset cancels this retry via the same timer slot.
+                guard retryCanvas, let commands else { return }
+                timer = Task { @MainActor in
+                    do { try await Task.sleep(for: .milliseconds(400)) } catch { return }
+                    guard !Task.isCancelled, active, !canvasVisible, destination.isEmpty else { return }
+                    commands.clearCanvas()
+                }
             }
             hint = mode.fixedGuidance ? "次の商品、または棚をスキャン" : "✓ 照合完了　次の荷物へ"
             feedback.notificationOccurred(.success)
