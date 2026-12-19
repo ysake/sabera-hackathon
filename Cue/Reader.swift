@@ -5,6 +5,8 @@ struct Reader: UIViewControllerRepresentable {
     let mode: SortMode
     var closeMode: Bool { mode != .phone }
     let parcel: String?
+    let target: String?
+    let initialCode: String?
     let guide: (String, String?) -> Void
     let read: (String) -> Void
     let fail: (String) -> Void
@@ -12,7 +14,7 @@ struct Reader: UIViewControllerRepresentable {
     func makeCoordinator() -> Listener { Listener(self) }
     func makeUIViewController(context: Context) -> DataScannerViewController {
         let scanner = DataScannerViewController(
-            recognizedDataTypes: [.barcode(symbologies: [.qr, .code128, .ean13])],
+            recognizedDataTypes: [.barcode(symbologies: [.qr, .code128, .ean13, .ean8])],
             qualityLevel: .balanced, recognizesMultipleItems: true,
             isGuidanceEnabled: false, isHighlightingEnabled: false)
         scanner.delegate = context.coordinator
@@ -49,7 +51,7 @@ struct Reader: UIViewControllerRepresentable {
             direction = nil
         }
         func navigate(_ marks: [ShelfMark], aim: CGPoint) {
-            guard let parcel = owner.parcel, let target = Sorting.routes[parcel] else { return }
+            guard let parcel = owner.parcel, let target = owner.target else { return }
             let next = ShelfMark.direction(target: target, marks: marks, aim: aim)
             guard next != direction else { return }
             resetGuide()
@@ -71,7 +73,11 @@ struct Reader: UIViewControllerRepresentable {
                 self.deliver(code)
             }
         }
-        init(_ owner: Reader) { self.owner = owner }
+        init(_ owner: Reader) {
+            self.owner = owner
+            previous = owner.initialCode
+            if previous != nil { leftAt = ProcessInfo.processInfo.systemUptime }
+        }
         func inspect(_ scanner: DataScannerViewController, _ items: [RecognizedItem]) {
             let b = scanner.view.bounds
             guard min(b.width, b.height) > 0 else { return }
@@ -87,7 +93,9 @@ struct Reader: UIViewControllerRepresentable {
                                             y: (r.topLeft.y + r.bottomRight.y)/2)
                         marks.append(ShelfMark(id: String(value.dropFirst()), center: point, side: min(width, height)))
                     }
-                    return CloseCode(code: value, size: min(width, height) / min(b.width, b.height))
+                    // A bottle's linear barcode is much wider than it is tall.
+                    let extent = Sorting.isJAN(value) ? max(width, height) : min(width, height)
+                    return CloseCode(code: value, size: extent / min(b.width, b.height))
                 }
                 let code = CloseCode.select(codes, parcel: owner.parcel)
                 if owner.mode == .camera {

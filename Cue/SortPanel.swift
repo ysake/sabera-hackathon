@@ -7,6 +7,9 @@ struct SortPanel: View {
     let commands: CommandManager?
     @State private var mode = SortMode.phone
     @State private var sessions: [SortMode: Sorting] = [:]
+    @State private var products = UserDefaults.standard.dictionary(forKey: "janShelves") as? [String:String] ?? [:]
+    @State private var registering: String?
+    @State private var initialCode: String?
     private var glasses: Bool { mode != .phone }
     @State private var allowed = false
     @State private var error = ""
@@ -26,19 +29,43 @@ struct SortPanel: View {
                     ForEach(SortMode.allCases, id: \.self) { option in
                         Text(option.rawValue).tag(option)
                     }
-                }.pickerStyle(.segmented).disabled(current.parcel != nil || destination == "○")
+                }.pickerStyle(.segmented).disabled(current.parcel != nil || destination == "○" || registering != nil)
                 if glasses {
                     Toggle("眼鏡に大きく表示", isOn: $largeSigns)
                         .disabled(current.parcel != nil || !destination.isEmpty)
                     Text(mode == .fixed ? "SABERA · 棚の中央から見た方向を表示" : "SABERA · 棚のQRにカメラを向けて誘導")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
-                if glasses && commands == nil {
+                if let code = registering {
+                    VStack(spacing: 12) {
+                        Text("商品の仕分け先を選択").font(.headline)
+                        Text("JAN  " + code).monospacedDigit()
+                        Grid {
+                            ForEach([["A1","B1","C1"],["A2","B2","C2"]], id: \.self) { row in
+                                GridRow {
+                                    ForEach(row, id: \.self) { shelf in
+                                        Button(shelf) {
+                                            let firstScan = products[code] == nil
+                                            products[code] = shelf
+                                            UserDefaults.standard.set(products, forKey: "janShelves")
+                                            registering = nil
+                                            if firstScan {
+                                                initialCode = code
+                                                scan(code)
+                                            }
+                                        }.buttonStyle(.borderedProminent).controlSize(.large)
+                                    }
+                                }
+                            }
+                        }
+                        Button("登録をやめる") { registering = nil }
+                    }.frame(height: 230)
+                } else if glasses && commands == nil {
                     Text("前の画面でSABERAに接続してください")
                 } else if !error.isEmpty {
                     Text(error)
                 } else if allowed {
-                    Reader(mode: mode, parcel: current.parcel, guide: guide, read: { [mode] code in
+                    Reader(mode: mode, parcel: current.parcel, target: current.target, initialCode: initialCode, guide: guide, read: { [mode] code in
                         if self.mode == mode { scan(code) }
                     }, fail: { error = $0 })
                         .id(mode)
@@ -60,6 +87,17 @@ struct SortPanel: View {
                         Button("取消", role: .destructive) { resetParcel() }
                     }
                     Text(glasses ? "再表示は離してからもう一度荷物に近づける" : "再表示は荷物を円から外し、もう一度スキャン").font(.caption)
+                }
+                if current.parcel == nil && registering == nil {
+                    Text("商品JANを読むと初回に仕分け先を選べます。机の奥が1、手前が2です。")
+                        .font(.caption).foregroundStyle(.secondary)
+                    if !products.isEmpty {
+                        Menu("登録商品の仕分け先を変更") {
+                            ForEach(products.keys.sorted(), id: \.self) { code in
+                                Button(code + " → " + (products[code] ?? "")) { registering = code }
+                            }
+                        }
+                    }
                 }
                 Grid(horizontalSpacing: 16, verticalSpacing: 10) {
                     GridRow { ForEach(["表示先","完了","平均秒","誤照合","再表示"], id: \.self) { Text($0) } }
@@ -118,7 +156,7 @@ struct SortPanel: View {
 
     func guide(_ parcel: String, _ direction: String?) {
         guard active, mode == .camera, current.parcel == parcel, let commands,
-              let shelf = Sorting.routes[parcel] else { return }
+              let shelf = current.target else { return }
         guard let direction else {
             if guiding { clear() }
             return
@@ -134,15 +172,20 @@ struct SortPanel: View {
     }
 
     func resetParcel() {
+        initialCode = nil
         clear()
         sessions[mode]?.cancel()
         hint = glasses ? "背面カメラを荷物のQRに近づける" : "荷物を中央の円に合わせる"
     }
 
     func scan(_ code: String) {
-        guard active, !glasses || commands != nil else { return }
+        guard active, registering == nil, !glasses || commands != nil else { return }
+        if current.parcel == nil && Sorting.isJAN(code) && products[code] == nil {
+            registering = code
+            return
+        }
         let now = ProcessInfo.processInfo.systemUptime
-        let event = sessions[mode, default: Sorting()].read(code, at: now)
+        let event = sessions[mode, default: Sorting()].read(code, at: now, products: products)
         let feedback = UINotificationFeedbackGenerator()
         switch event {
         case .guide(let shelf), .wrong(let shelf):
@@ -165,6 +208,7 @@ struct SortPanel: View {
                 clear()
             }
         case .done:
+            initialCode = nil
             timer?.cancel()
             guiding = false
             if glasses, let commands {

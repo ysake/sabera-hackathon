@@ -81,7 +81,7 @@ struct CloseCode {
         if let parcel {
             guard first.code == parcel ||
                 Sorting.routes.values.contains(where: { "S" + $0 == first.code }) else { return nil }
-        } else if Sorting.routes[first.code] == nil { return nil }
+        } else if Sorting.routes[first.code] == nil && !Sorting.isJAN(first.code) { return nil }
         return first.code
     }
 }
@@ -93,6 +93,16 @@ struct Metrics {
 }
 
 struct Sorting {
+    static func isJAN(_ code: String) -> Bool {
+        let digits = code.utf8
+        guard [8, 13].contains(digits.count), digits.allSatisfy({ (48...57).contains($0) }) else { return false }
+        var sum = 0
+        for (i, d) in digits.reversed().enumerated() {
+            sum += Int(d - 48) * (i.isMultiple(of: 2) ? 1 : 3)
+        }
+        return sum % 10 == 0
+    }
+    private(set) var target: String?
     static let routes = ["P01":"B2", "P02":"A1", "P03":"C1", "P04":"A2", "P05":"C2", "P06":"B1"]
     var metrics = Metrics()
     private(set) var parcel: String?
@@ -100,20 +110,22 @@ struct Sorting {
     enum Event: Equatable {
         case guide(String), wrong(String), done, busy, unknown, idle
     }
-    mutating func cancel() { parcel = nil }
-    mutating func read(_ code: String, at now: Double) -> Event {
-        if let shelf = Self.routes[code] {
+    mutating func cancel() { parcel = nil; target = nil }
+    mutating func read(_ code: String, at now: Double, products: [String:String] = [:]) -> Event {
+        let registered = Self.isJAN(code) ? products[code] : nil
+        if let shelf = Self.routes[code] ?? registered, ShelfMark.grid[shelf] != nil {
             if let parcel {
                 guard parcel == code else { return .busy }
                 metrics.repeats += 1
             } else {
                 parcel = code
+                target = shelf
                 start = now
             }
             return .guide(shelf)
         }
         guard code.first == "S", Self.routes.values.contains(String(code.dropFirst())) else { return .unknown }
-        guard let parcel, let target = Self.routes[parcel] else { return .idle }
+        guard parcel != nil, let target else { return .idle }
         guard code == "S" + target else {
             metrics.errors += 1
             return .wrong(target)
