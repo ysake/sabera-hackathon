@@ -1,36 +1,41 @@
-# SABERA Hackathon / Cue
+# SABAKERU（サバケル）
 
-ysake の [SABERA 1 DAY HACKATHON](https://vrtokyo.connpass.com/event/413668/) 開発記録（2026年12月19日）。
+**棚を探している間は、矢印を残す。正しい棚を読んだら、○を約1秒だけ出す。**
 
-Cue は、話し相手を見たまま眼鏡のタップで発表メモをめくれる iPhone アプリです。企画検討のための最初の実機プロトタイプです。
+倉庫で商品を仕分けるたびに、タブレットへ目を移す手間を減らしたい。現場で仕分け量の多さを聞き、スマートグラス [SABERA](https://sdk.sabera.glass/) に仕分け先を表示するiPhoneアプリを試作しました。
 
-## 試し方
+## [▶ 仕分けデモを見る（22秒・無音）](https://drive.google.com/file/d/1nbO8YpTzyRnd_1UyGNmhITA51G-jjbCH/view)
 
-1. Cue で「SABERAを探す」を押し、手元の眼鏡を選びます。
-2. 発表メモを1行に1枚ずつ入力し、「メモを開始」を押します。
-3. 眼鏡をタップして次のメモに進みます。ダブルタップで前へ、長押しで終了する設計です。
+[![お茶の行き先はB1。A1を読み取ると、グラスの矢印が右を向く](docs/presentation/demo.jpg)](https://drive.google.com/file/d/1nbO8YpTzyRnd_1UyGNmhITA51G-jjbCH/view)
 
-## 開発環境
+左はXREAL AURAで撮影した作業者の視点、右下はスキャナー代わりのiPhoneの映像です。右上はアプリがSABERAに送った画像を使い、グラスの表示を再現しています。[動画をダウンロード（MP4）](docs/presentation/demo.mp4?raw=true)
 
-SwiftUI、iOS 18.2 以上、[SABERA App SDK](https://sdk.sabera.glass/) 1.3.1。実機ビルドには Xcode 27.1 RC を使用しました。
+## いつ表示して、いつ消すか
 
-```sh
-git clone --recurse-submodules https://github.com/ysake/sabera-hackathon.git
-cd sabera-hackathon
-open Cue.xcodeproj
-```
+単眼ディスプレイを長く点灯すると気になったので、最初は矢印を2秒で消していました。ところが実際に棚を探すと、途中で行き先が消えてしまいます。反対に、置き場所が分かった後は、正解の○が残っているだけで次の商品を見る邪魔になりました。
 
-既にクローン済みの場合は `git submodule update --init` で公式パッケージを取得できます。Xcode で自分の署名チームと一意な Bundle Identifier を指定し、iPhone を選んで実行してください。チームはルートの `Local.xcconfig` に `DEVELOPMENT_TEAM = 自分のチームID` と書いても設定できます。
+そこで、固定案内ではスキャンをきっかけに表示を切り替えます。
 
-## 開発ログ
+| 作業 | SABERAの表示 |
+| --- | --- |
+| お茶のバーコードを読む | **↑ B1**　奥の中央を案内。正しい棚を読むまで表示 |
+| 左隣のA1を読む | **× → B1**　今読んだ棚からの方向に更新 |
+| B1を読む | **○**　約1秒で消灯 |
+| 消灯後に別の棚を読む | 同じ商品の案内を再開。B1を再確認しても完了件数は増えない |
 
-### 2026-12-19 午前｜実機で読み書きを確認
+次の商品を読むと、いつでも新しい仕分けに切り替わります。消灯後も直前の商品を覚えているので、確認し直すために商品を持ち上げて読み直す必要はありません。
 
-- 会場で貸与された SABERA と iPhone 18 Pro を Bluetooth で接続。初回はペアリング直後にアプリが終了し、再起動時にも再現しました。
-- クラッシュログで Core Bluetooth の初期化箇所を特定。公式サンプルに合わせて `Info.plist` の `UIBackgroundModes` に `bluetooth-central` を追加後、接続と「ysake」の表示に成功しました。
-- 日本語の発表メモを表示し、眼鏡のタップで切り替わることを確認しました。ダブルタップと長押しは個別の実機確認が残っています。
-- 公式アプリにもテレプロンプターがあるため、次は短い発表と体験会で伝わる独自の使い方を検討します。
+## 試作した範囲
 
-## サンプルコードと SDK
+棚の配置とコードから方向を決める固定案内を採用しました。カメラ映像から連続して方向を推定する方式も試しましたが、机上テストでは矢印が安定しませんでした。外付けスキャナーや倉庫管理システムとの連携、実際に棚へ置いたかの判定は未実装です。
 
-`Cue/SdkFlowObserver.swift` と `Cue/NSUserDefaultsDevicePersistence.swift` は [公式サンプル](https://github.com/jig-SABERA/sabera-sdk) から利用しています。[ライセンス](Cue/Sample-LICENSE.txt)・[NOTICE](Cue/NOTICE.txt) を参照してください。SDK 本体には別途 SDK 利用規約が適用されます。
+実機で○が残る事象があったため、次の案内が始まっていない場合に消去を再送する対策を追加しました。実機での再検証はこれからです。
+
+## 開発資料
+
+- [SABAKERUのソースコード](https://github.com/ysake/sabera-hackathon/tree/codex/1-handheld-sort) · [実装PR #2](https://github.com/ysake/sabera-hackathon/pull/2)
+- [ビルド方法・商品登録・机上デモ](https://github.com/ysake/sabera-hackathon/blob/codex/1-handheld-sort/docs/guide.md)
+- [アプリ構成とSABERA App SDKの役割](https://github.com/ysake/sabera-hackathon/blob/codex/1-handheld-sort/docs/architecture.md)
+- [固定案内の検証](https://github.com/ysake/sabera-hackathon/blob/codex/1-handheld-sort/docs/validation-fixed.md) · [カメラ誘導との比較](https://github.com/ysake/sabera-hackathon/blob/codex/1-handheld-sort/docs/validation-camera.md)
+
+ysake · [SABERA 1 DAY HACKATHON](https://vrtokyo.connpass.com/event/413668/) · 2026年12月19日
