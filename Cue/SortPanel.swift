@@ -92,7 +92,9 @@ struct SortPanel: View {
                 if registering == nil && allowed && error.isEmpty && (!glasses || commands != nil) {
                     instruction
                     if glasses, let captureClient {
-                        CapturePanel(client: captureClient, capturing: $capturing)
+                        CapturePanel(client: captureClient, capturing: $capturing,
+                                     stable: mode == .fixed && current.awaitingShelf && !destination.isEmpty,
+                                     preview: preview)
                     }
                 }
                 HStack(spacing: 0) {
