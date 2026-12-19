@@ -49,3 +49,14 @@ for (id, position) in ShelfMark.grid {
     }
 }
 print("Shelf guidance OK")
+for (id, expected) in ["A1":"↖ 左上","B1":"↑ 上","C1":"↗ 右上","A2":"↙ 左下","B2":"↓ 下","C2":"↘ 右下"] {
+    assert(ShelfMark.fixedDirection(target: id) == expected)
+}
+assert(ShelfMark.fixedDirection(target: "C1", from: "C2") == "↑ 上")
+assert(ShelfMark.fixedDirection(target: "C1", from: "B1") == "→ 右")
+assert(ShelfMark.fixedDirection(target: "C1", from: "A2") == "↗ 右上")
+var sessions: [SortMode: Sorting] = [:]
+assert(sessions[.fixed, default: Sorting()].read("P03", at: 0) == .guide("C1"))
+assert(sessions[.fixed, default: Sorting()].read("SC1", at: 2) == .done)
+assert(sessions[.fixed]?.metrics.count == 1 && sessions[.camera] == nil)
+print("Fixed directions and mode separation OK")

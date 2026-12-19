@@ -2,7 +2,8 @@ import SwiftUI
 import VisionKit
 
 struct Reader: UIViewControllerRepresentable {
-    let closeMode: Bool
+    let mode: SortMode
+    var closeMode: Bool { mode != .phone }
     let parcel: String?
     let guide: (String, String?) -> Void
     let read: (String) -> Void
@@ -81,7 +82,7 @@ struct Reader: UIViewControllerRepresentable {
                     let r = bar.bounds
                     let width = hypot(r.topLeft.x - r.topRight.x, r.topLeft.y - r.topRight.y)
                     let height = hypot(r.topLeft.x - r.bottomLeft.x, r.topLeft.y - r.bottomLeft.y)
-                    if value.hasPrefix("S") {
+                    if owner.mode == .camera && value.hasPrefix("S") {
                         let point = CGPoint(x: (r.topLeft.x + r.bottomRight.x)/2,
                                             y: (r.topLeft.y + r.bottomRight.y)/2)
                         marks.append(ShelfMark(id: String(value.dropFirst()), center: point, side: min(width, height)))
@@ -89,7 +90,9 @@ struct Reader: UIViewControllerRepresentable {
                     return CloseCode(code: value, size: min(width, height) / min(b.width, b.height))
                 }
                 let code = CloseCode.select(codes, parcel: owner.parcel)
-                navigate(marks, aim: CGPoint(x: b.midX, y: b.midY))
+                if owner.mode == .camera {
+                    navigate(marks, aim: CGPoint(x: b.midX, y: b.midY))
+                }
                 if code == nil && leftAt == nil { leftAt = ProcessInfo.processInfo.systemUptime }
                 confirm(code)
                 return

@@ -1,6 +1,12 @@
 import Foundation
 import CoreGraphics
 
+enum SortMode: String, CaseIterable {
+    case phone = "iPhone"
+    case fixed = "A 固定案内"
+    case camera = "B カメラ誘導"
+}
+
 // Upright demo rack: A1 B1 C1 / A2 B2 C2. Coordinates are preview points.
 struct ShelfMark {
     let id: String
@@ -11,6 +17,22 @@ struct ShelfMark {
         "A1": .zero, "B1": CGPoint(x: 1,y: 0), "C1": CGPoint(x: 2,y: 0),
         "A2": CGPoint(x: 0,y: 1), "B2": CGPoint(x: 1,y: 1), "C2": CGPoint(x: 2,y: 1)
     ]
+
+    static func fixedDirection(target: String, from shelf: String? = nil) -> String? {
+        guard let goal = grid[target] else { return nil }
+        let origin: CGPoint
+        if let shelf {
+            guard let cell = grid[shelf] else { return nil }
+            origin = cell
+        } else {
+            origin = CGPoint(x: 1, y: 0.5)
+        }
+        let x = goal.x - origin.x
+        let y = goal.y - origin.y
+        if x == 0 && y == 0 { return nil }
+        func sign(_ n: CGFloat) -> CGFloat { n == 0 ? 0 : (n > 0 ? 1 : -1) }
+        return arrow(CGPoint(x: sign(x), y: sign(y)))
+    }
 
     static func direction(target: String, marks: [ShelfMark], aim: CGPoint) -> String? {
         guard let goal = grid[target] else { return nil }
@@ -39,6 +61,10 @@ struct ShelfMark {
             delta = CGPoint(x: project(\.x, fallback: 1.54), y: project(\.y, fallback: 2.0))
             if hypot(delta.x, delta.y) < 20 { return "少し離す" }
         }
+        return arrow(delta)
+    }
+
+    private static func arrow(_ delta: CGPoint) -> String {
         let sector = Int((atan2(delta.y, delta.x) * 4 / .pi).rounded())
         return ["→ 右","↘ 右下","↓ 下","↙ 左下","← 左","↖ 左上","↑ 上","↗ 右上"][(sector + 8) % 8]
     }

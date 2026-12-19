@@ -5,9 +5,9 @@ import AVFoundation
 
 struct SortPanel: View {
     let commands: CommandManager?
-    @State private var glasses = false
-    @State private var phone = Sorting()
-    @State private var hud = Sorting()
+    @State private var mode = SortMode.phone
+    @State private var sessions: [SortMode: Sorting] = [:]
+    private var glasses: Bool { mode != .phone }
     @State private var allowed = false
     @State private var error = ""
     @State private var hint = "荷物を中央の円に合わせる"
@@ -15,22 +15,29 @@ struct SortPanel: View {
     @State private var timer: Task<Void, Never>?
     @State private var active = false
     @State private var guiding = false
-    private var current: Sorting { glasses ? hud : phone }
+    private var current: Sorting { sessions[mode] ?? Sorting() }
 
     var body: some View {
         ScrollView {
             VStack(spacing: 14) {
-                Picker("表示先", selection: $glasses) {
-                    Text("iPhone").tag(false)
-                    Text("SABERA").tag(true)
+                Picker("案内方式", selection: $mode) {
+                    ForEach(SortMode.allCases, id: \.self) { option in
+                        Text(option.rawValue).tag(option)
+                    }
                 }.pickerStyle(.segmented).disabled(current.parcel != nil)
+                if glasses {
+                    Text(mode == .fixed ? "SABERA · 棚の中央から見た方向を表示" : "SABERA · 棚のQRにカメラを向けて誘導")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
                 if glasses && commands == nil {
                     Text("前の画面でSABERAに接続してください")
                 } else if !error.isEmpty {
                     Text(error)
                 } else if allowed {
-                    Reader(closeMode: glasses, parcel: current.parcel, guide: guide, read: scan, fail: { error = $0 })
-                        .id(glasses)
+                    Reader(mode: mode, parcel: current.parcel, guide: guide, read: { [mode] code in
+                        if self.mode == mode { scan(code) }
+                    }, fail: { error = $0 })
+                        .id(mode)
                         .frame(height: 230).clipShape(RoundedRectangle(cornerRadius: 20))
                         .overlay {
                             if !glasses {
@@ -52,12 +59,12 @@ struct SortPanel: View {
                 }
                 Grid(horizontalSpacing: 16, verticalSpacing: 10) {
                     GridRow { ForEach(["表示先","完了","平均秒","誤照合","再表示"], id: \.self) { Text($0) } }
-                    row("iPhone", phone.metrics)
-                    row("SABERA", hud.metrics)
+                    ForEach(SortMode.allCases, id: \.self) { option in
+                        row(option.rawValue, sessions[option]?.metrics ?? Metrics())
+                    }
                 }.font(.subheadline.monospacedDigit()).padding(.vertical)
                 Button("計測をリセット", role: .destructive) {
-                    phone = Sorting()
-                    hud = Sorting()
+                    sessions.removeAll()
                     resetParcel()
                 }.disabled(current.parcel != nil)
                 Text("平均は荷物の初回読取から棚の照合成功まで。記録はこの画面を閉じるまで有効です。")
@@ -70,7 +77,7 @@ struct SortPanel: View {
             allowed = await AVCaptureDevice.requestAccess(for: .video)
             if !allowed { error = "設定でCueのカメラを許可し、画面を開き直してください" }
         }
-        .onChange(of: glasses) { resetParcel() }
+        .onChange(of: mode) { resetParcel() }
         .onChange(of: commands == nil) { if commands == nil && glasses { resetParcel() } }
         .onDisappear { active = false; clear() }
     }
@@ -94,7 +101,7 @@ struct SortPanel: View {
     }
 
     func guide(_ parcel: String, _ direction: String?) {
-        guard active, glasses, hud.parcel == parcel, let commands,
+        guard active, mode == .camera, current.parcel == parcel, let commands,
               let shelf = Sorting.routes[parcel] else { return }
         guard let direction else {
             if guiding { clear() }
@@ -112,15 +119,14 @@ struct SortPanel: View {
 
     func resetParcel() {
         clear()
-        phone.cancel()
-        hud.cancel()
+        sessions[mode]?.cancel()
         hint = glasses ? "背面カメラを荷物のQRに近づける" : "荷物を中央の円に合わせる"
     }
 
     func scan(_ code: String) {
         guard active, !glasses || commands != nil else { return }
         let now = ProcessInfo.processInfo.systemUptime
-        let event = glasses ? hud.read(code, at: now) : phone.read(code, at: now)
+        let event = sessions[mode, default: Sorting()].read(code, at: now)
         let feedback = UINotificationFeedbackGenerator()
         switch event {
         case .guide(let shelf), .wrong(let shelf):
@@ -128,8 +134,13 @@ struct SortPanel: View {
             let wrong = event == .wrong(shelf)
             timer?.cancel()
             hint = wrong ? "棚が違います" : "棚をスキャン"
-            let text = wrong ? "×  正解 " + shelf : "棚   " + shelf
-            destination = glasses ? (wrong ? "棚が違います" : "眼鏡に送信") : text
+            var text = wrong ? "×  正解 " + shelf : "棚   " + shelf
+            if mode == .fixed, let arrow = ShelfMark.fixedDirection(
+                target: shelf, from: wrong ? String(code.dropFirst()) : nil
+            ) {
+                text = (wrong ? "× " : "") + arrow + "  " + shelf
+            }
+            destination = mode == .camera ? (wrong ? "棚が違います" : "眼鏡に送信") : text
             if glasses {
                 commands?.enterEmptyScreenPage()
                 commands?.sendEmptyScreenContent(content: text)
