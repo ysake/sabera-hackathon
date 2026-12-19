@@ -27,6 +27,7 @@ open Cue.xcodeproj
 ## 開発ログ
 
 - [2026年12月19日｜A方式の実機検証と次の改善点](docs/validation-fixed.md)
+- [2026年12月19日｜B方式の実機検証とA方式との比較](docs/validation-camera.md)
 
 ### 2026-12-19 午前｜実機で読み書きを確認
 
