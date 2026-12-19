@@ -26,6 +26,8 @@ open Cue.xcodeproj
 
 ## 開発ログ
 
+- [2026年12月19日｜A方式の実機検証と次の改善点](docs/validation-fixed.md)
+
 ### 2026-12-19 午前｜実機で読み書きを確認
 
 - 会場で貸与された SABERA と iPhone 18 Pro を Bluetooth で接続。初回はペアリング直後にアプリが終了し、再起動時にも再現しました。
