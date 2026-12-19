@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="ja"><meta charset="utf-8"><title>Cue | 仕分けデモ</title>
+<style>
+body{margin:0;background:#102933;color:white;font-family:system-ui}
+main{display:grid;grid-template-columns:1fr 1fr;gap:5vw;padding:3vw}
+h1{font-size:2vw;margin:0 0 2vw}
+section{display:grid;grid-template-columns:repeat(3,1fr);gap:3vw 1.5vw}
+article{background:white;color:#13333e;text-align:center;border-radius:1vw;font:bold 2vw system-ui;padding-bottom:.6vw}
+img{width:100%;display:block;border-radius:1vw}
+aside:last-child article{color:#006452;border-bottom:6px solid #42e3ac}
+footer{text-align:center;font-size:1.3vw}
+@media print{body{background:white;color:black}article{border:1px dashed #888;break-inside:avoid}}
+</style>
+<main></main>
+<footer>荷物を1つ読み取り、案内された棚をスキャンしてください。</footer>
+<script>
+for(const [title,ids] of [['01　荷物',['P01','P02','P03','P04','P05','P06']],['02　棚',['SA1','SB1','SC1','SA2','SB2','SC2']]]){
+document.querySelector('main').innerHTML+='<aside><h1>'+title+'</h1><section>'+ids.map(id=>'<article><img src="labels/'+id+'.png" alt="'+id+'">'+id.replace(/^S/,'')+'</article>').join('')+'</section></aside>'
+}
+</script></html>

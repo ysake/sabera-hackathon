@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<title>SABAKERU｜仕分けデモ</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;display:grid;place-items:center;background:#101010;color:white;font-family: -apple-system,system-ui,sans-serif;height:100vh}
+main{width:min(100vw,177.77vh);aspect-ratio:16/9;container-type:inline-size;display:flex;justify-content:space-evenly;align-items:center}
+video{height:89%;border-radius:2cqw;background:#fff}
+section{width:60%;display:grid;gap:1.2cqw}
+header,footer{display:flex;align-items:center;gap:1cqw;font-size:1.35cqw;color:#ddd}
+img{width:17cqw;background:white;border-radius:.45cqw;margin-right:auto}
+h1{font-size:3.45cqw;letter-spacing:-.04em;margin:0}
+canvas{width:100%;border-radius:1.4cqw;background:black url(opening.png) center/cover}
+button{font:inherit;color:white;background:#303030;border:0;border-radius:.6cqw;padding:.7cqw 1.25cqw;cursor:pointer}
+button:first-child{background:#ff4800;color:black;font-weight:700}
+button:hover{outline:2px solid white}progress{flex:1;accent-color:#ff4800}
+</style>
+<main>
+<video id="movie" src="replay.mp4" playsinline muted preload="auto"></video>
+<section>
+<header><img src="../../Cue/Assets.xcassets/SabakeruLogo.imageset/SabakeruLogo.png" alt="SABAKERU">模擬スキャン　／　案内表示の拡大</header>
+<h1 id="title">棚を探す間、矢印は消えません。</h1>
+<canvas width="1210" height="570"></canvas>
+<footer><button id="play">再生</button><button id="back">最初から</button><progress max="25" value="0"></progress><button id="full">全画面</button></footer>
+</section></main>
+<script>
+const v=document.querySelector('video'), ctx=document.querySelector('canvas').getContext('2d')
+const play=document.querySelector('#play'), title=document.querySelector('h1')
+const cues=['商品を読み取る','右上の C1 へ','C2 から、一つ上の C1 へ','正解の○は、1秒で消えます。','別の棚を読むと、再び案内。','再確認しても、完了は1件。','次の商品は、手前中央の B2 へ','2件目の仕分けが完了。']
+function draw(){
+ if(started && v.readyState>=2){
+  const n=[1.6,5.6,9.6,12.6,16.6,19.6,22.6].filter(t=>v.currentTime>=t).length
+  ctx.fillStyle='black';ctx.fillRect(0,0,1210,570)
+  // The preview is 484 x 228 in the 720 x 1566 simulator recording.
+  // When the success sign clears the instruction card collapses.
+  const t=v.currentTime
+  if((t>=1.61 && t<10.53)||(t>=12.72 && t<17.56)||(t>=19.75 && t<23.69)){
+    ctx.drawImage(v,118,894,484,228,0,0,1210,570)
+  }
+  title.textContent=cues[n]
+  document.querySelector('progress').value=v.currentTime
+ }
+}
+function tick(){ draw(); if(!v.paused)requestAnimationFrame(tick) }
+v.onplay=()=>{play.textContent='一時停止';tick()}
+v.onpause=()=>{play.textContent=v.ended?'もう一度':'再生';draw()}
+v.onseeked=draw; v.ontimeupdate=draw; v.oncanplay=draw
+let started=false; v.onloadeddata=()=>{if(!started)v.currentTime=3.2}
+function toggle(){if(v.paused){if(!started||v.ended)v.currentTime=0;started=true;v.play()}else v.pause()}
+play.onclick=toggle; v.onclick=toggle
+document.querySelector('#back').onclick=()=>{started=true;v.currentTime=0;v.play()}
+document.querySelector('#full').onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()
+document.onkeydown=e=>{if(e.code==='Space'){e.preventDefault();toggle()}}
+</script>
+</html>
