@@ -28,11 +28,14 @@ struct SortPanel: View {
                 } else if !error.isEmpty {
                     Text(error)
                 } else if allowed {
-                    Reader(read: scan, fail: { error = $0 })
+                    Reader(closeMode: glasses, parcel: current.parcel, read: scan, fail: { error = $0 })
+                        .id(glasses)
                         .frame(height: 230).clipShape(RoundedRectangle(cornerRadius: 20))
                         .overlay {
+                            if !glasses {
                             Circle().stroke(.mint, lineWidth: 3).frame(width: 84, height: 84)
                                 .overlay(Image(systemName: "plus").foregroundStyle(.white))
+                            }
                         }.allowsHitTesting(false)
                 }
                 Text(destination.isEmpty ? hint : destination)
@@ -44,7 +47,7 @@ struct SortPanel: View {
                         Spacer()
                         Button("取消", role: .destructive) { resetParcel() }
                     }
-                    Text("再表示は荷物を円から外し、もう一度スキャン").font(.caption)
+                    Text(glasses ? "再表示は離してからもう一度荷物に近づける" : "再表示は荷物を円から外し、もう一度スキャン").font(.caption)
                 }
                 Grid(horizontalSpacing: 16, verticalSpacing: 10) {
                     GridRow { ForEach(["表示先","完了","平均秒","誤照合","再表示"], id: \.self) { Text($0) } }
@@ -92,7 +95,7 @@ struct SortPanel: View {
         clear()
         phone.cancel()
         hud.cancel()
-        hint = "荷物を中央の円に合わせる"
+        hint = glasses ? "背面カメラを荷物のQRに近づける" : "荷物を中央の円に合わせる"
     }
 
     func scan(_ code: String) {

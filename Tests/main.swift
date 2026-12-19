@@ -15,3 +15,12 @@ for (id, shelf) in Sorting.routes {
 }
 assert(s.metrics.count == 7)
 print("Sorting OK")
+let p = CloseCode(code: "P01", size: 0.4)
+let shelf = CloseCode(code: "SA1", size: 0.38)
+assert(CloseCode.select([p], parcel: nil) == "P01")
+assert(CloseCode.select([p, shelf], parcel: nil) == nil)
+assert(CloseCode.select([shelf], parcel: nil) == nil)
+assert(CloseCode.select([p], parcel: "P02") == nil)
+assert(CloseCode.select([shelf], parcel: "P01") == "SA1")
+assert(CloseCode.select([CloseCode(code: "P01", size: 0.2)], parcel: nil) == nil)
+print("CloseCode OK")

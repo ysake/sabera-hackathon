@@ -2,6 +2,8 @@ import SwiftUI
 import VisionKit
 
 struct Reader: UIViewControllerRepresentable {
+    let closeMode: Bool
+    let parcel: String?
     let read: (String) -> Void
     let fail: (String) -> Void
 
@@ -22,6 +24,7 @@ struct Reader: UIViewControllerRepresentable {
         context.coordinator.owner = self
     }
     static func dismantleUIViewController(_ controller: DataScannerViewController, coordinator: Listener) {
+        coordinator.pending?.cancel()
         controller.stopScanning()
     }
 
@@ -29,9 +32,36 @@ struct Reader: UIViewControllerRepresentable {
         var owner: Reader
         var previous: String?
         var leftAt: TimeInterval?
+        var pending: Task<Void, Never>?
+        var candidate: String?
+        func confirm(_ code: String?) {
+            guard code != candidate else { return }
+            candidate = code
+            pending?.cancel()
+            guard let code else { return }
+            pending = Task { @MainActor [weak self] in
+                do { try await Task.sleep(for: .milliseconds(180)) } catch { return }
+                guard let self, self.owner.closeMode, self.candidate == code else { return }
+                self.deliver(code)
+            }
+        }
         init(_ owner: Reader) { self.owner = owner }
         func inspect(_ scanner: DataScannerViewController, _ items: [RecognizedItem]) {
             let b = scanner.view.bounds
+            guard min(b.width, b.height) > 0 else { return }
+            if owner.closeMode {
+                let codes = items.compactMap { item -> CloseCode? in
+                    guard case .barcode(let bar) = item, let value = bar.payloadStringValue else { return nil }
+                    let r = bar.bounds
+                    let width = hypot(r.topLeft.x - r.topRight.x, r.topLeft.y - r.topRight.y)
+                    let height = hypot(r.topLeft.x - r.bottomLeft.x, r.topLeft.y - r.bottomLeft.y)
+                    return CloseCode(code: value, size: min(width, height) / min(b.width, b.height))
+                }
+                let code = CloseCode.select(codes, parcel: owner.parcel)
+                if code == nil && leftAt == nil { leftAt = ProcessInfo.processInfo.systemUptime }
+                confirm(code)
+                return
+            }
             let aim = CGPoint(x: b.midX, y: b.midY)
             let hits = items.compactMap { item -> (String, CGFloat)? in
                 guard case .barcode(let barcode) = item, let code = barcode.payloadStringValue else { return nil }
@@ -45,6 +75,10 @@ struct Reader: UIViewControllerRepresentable {
                 if leftAt == nil { leftAt = now }
                 return
             }
+            deliver(code)
+        }
+        func deliver(_ code: String) {
+            let now = ProcessInfo.processInfo.systemUptime
             let rearmed = leftAt.map { now - $0 > 0.45 } ?? false
             leftAt = nil
             guard code != previous || rearmed else { return }

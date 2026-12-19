@@ -1,5 +1,21 @@
 import Foundation
 
+struct CloseCode {
+    let code: String
+    let size: Double // apparent side length relative to the short view dimension
+
+    static func select(_ codes: [CloseCode], parcel: String?) -> String? {
+        let ranked = codes.sorted { $0.size > $1.size }
+        guard let first = ranked.first, first.size >= 0.30 else { return nil }
+        if ranked.count > 1 && first.size < ranked[1].size * 1.25 { return nil }
+        if let parcel {
+            guard first.code == parcel ||
+                Sorting.routes.values.contains(where: { "S" + $0 == first.code }) else { return nil }
+        } else if Sorting.routes[first.code] == nil { return nil }
+        return first.code
+    }
+}
+
 struct Metrics {
     var count = 0, errors = 0, repeats = 0
     var seconds = 0.0
