@@ -129,7 +129,7 @@ struct SortPanel: View {
         .task {
             guard DataScannerViewController.isSupported else { error = "この端末は読み取り非対応です"; return }
             allowed = await AVCaptureDevice.requestAccess(for: .video)
-            if !allowed { error = "設定でCueのカメラを許可し、画面を開き直してください" }
+            if !allowed { error = "設定でSABAKERUのカメラを許可し、画面を開き直してください" }
         }
         .onChange(of: mode) { old, _ in
             sessions[old]?.cancel()

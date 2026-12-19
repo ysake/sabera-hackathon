@@ -130,7 +130,7 @@ struct Panel: View {
                     Button("ホームに戻す") { commands?.enterHomePage() }
                         .disabled(commands == nil)
                 }.disabled(!cards.isEmpty)
-            }.navigationTitle("Cue")
+            }.navigationTitle("SABAKERU")
                 .scrollDismissesKeyboard(.immediately)
         }.onAppear {
             guard observer == nil else { return }
