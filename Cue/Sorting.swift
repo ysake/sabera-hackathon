@@ -1,4 +1,48 @@
 import Foundation
+import CoreGraphics
+
+// Upright demo rack: A1 B1 C1 / A2 B2 C2. Coordinates are preview points.
+struct ShelfMark {
+    let id: String
+    let center: CGPoint
+    let side: CGFloat
+
+    static let grid: [String: CGPoint] = [
+        "A1": .zero, "B1": CGPoint(x: 1,y: 0), "C1": CGPoint(x: 2,y: 0),
+        "A2": CGPoint(x: 0,y: 1), "B2": CGPoint(x: 1,y: 1), "C2": CGPoint(x: 2,y: 1)
+    ]
+
+    static func direction(target: String, marks: [ShelfMark], aim: CGPoint) -> String? {
+        guard let goal = grid[target] else { return nil }
+        let valid = marks.filter { grid[$0.id] != nil && $0.side > 0 }
+        guard let anchor = valid.max(by: { $0.side < $1.side }),
+              let base = grid[anchor.id] else { return nil }
+        let delta: CGPoint
+        if let hit = valid.first(where: { $0.id == target }) {
+            delta = CGPoint(x: hit.center.x - aim.x, y: hit.center.y - aim.y)
+            if hypot(delta.x, delta.y) < max(22, hit.side * 0.48) { return "近づける" }
+        } else {
+            // Measure pitch on each axis when possible. With one marker, use
+            // the spacing of docs/demo.html relative to its printed QR square.
+            func project(_ axis: KeyPath<CGPoint, CGFloat>, fallback: CGFloat) -> CGFloat {
+                let steps = valid.compactMap { mark -> CGFloat? in
+                    guard let cell = grid[mark.id] else { return nil }
+                    let span = cell[keyPath: axis] - base[keyPath: axis]
+                    guard span != 0 else { return nil }
+                    let pitch = (mark.center[keyPath: axis] - anchor.center[keyPath: axis]) / span
+                    return pitch > 0 ? pitch : nil
+                }.sorted()
+                let pitch = steps.isEmpty ? fallback * anchor.side : steps[steps.count / 2]
+                let offset = goal[keyPath: axis] - base[keyPath: axis]
+                return anchor.center[keyPath: axis] - aim[keyPath: axis] + pitch * offset
+            }
+            delta = CGPoint(x: project(\.x, fallback: 1.54), y: project(\.y, fallback: 2.0))
+            if hypot(delta.x, delta.y) < 20 { return "少し離す" }
+        }
+        let sector = Int((atan2(delta.y, delta.x) * 4 / .pi).rounded())
+        return ["→ 右","↘ 右下","↓ 下","↙ 左下","← 左","↖ 左上","↑ 上","↗ 右上"][(sector + 8) % 8]
+    }
+}
 
 struct CloseCode {
     let code: String

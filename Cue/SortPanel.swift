@@ -14,6 +14,7 @@ struct SortPanel: View {
     @State private var destination = ""
     @State private var timer: Task<Void, Never>?
     @State private var active = false
+    @State private var guiding = false
     private var current: Sorting { glasses ? hud : phone }
 
     var body: some View {
@@ -28,7 +29,7 @@ struct SortPanel: View {
                 } else if !error.isEmpty {
                     Text(error)
                 } else if allowed {
-                    Reader(closeMode: glasses, parcel: current.parcel, read: scan, fail: { error = $0 })
+                    Reader(closeMode: glasses, parcel: current.parcel, guide: guide, read: scan, fail: { error = $0 })
                         .id(glasses)
                         .frame(height: 230).clipShape(RoundedRectangle(cornerRadius: 20))
                         .overlay {
@@ -85,10 +86,28 @@ struct SortPanel: View {
     }
 
     func clear() {
+        guiding = false
         timer?.cancel()
         timer = nil
         if glasses && !destination.isEmpty { commands?.sendEmptyScreenContent(content: " ") }
         destination = ""
+    }
+
+    func guide(_ parcel: String, _ direction: String?) {
+        guard active, glasses, hud.parcel == parcel, let commands,
+              let shelf = Sorting.routes[parcel] else { return }
+        guard let direction else {
+            if guiding { clear() }
+            return
+        }
+        guiding = true
+        timer?.cancel()
+        destination = "\(direction)   \(shelf)"
+        commands.sendEmptyScreenContent(content: destination)
+        timer = Task { @MainActor in
+            do { try await Task.sleep(for: .seconds(2)) } catch { return }
+            clear()
+        }
     }
 
     func resetParcel() {
@@ -105,6 +124,7 @@ struct SortPanel: View {
         let feedback = UINotificationFeedbackGenerator()
         switch event {
         case .guide(let shelf), .wrong(let shelf):
+            guiding = false
             let wrong = event == .wrong(shelf)
             timer?.cancel()
             hint = wrong ? "棚が違います" : "棚をスキャン"

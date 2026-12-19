@@ -1,4 +1,5 @@
 import Foundation
+import CoreGraphics
 
 var s = Sorting()
 assert(s.read("SA1", at: 0) == .idle)
@@ -24,3 +25,27 @@ assert(CloseCode.select([p], parcel: "P02") == nil)
 assert(CloseCode.select([shelf], parcel: "P01") == "SA1")
 assert(CloseCode.select([CloseCode(code: "P01", size: 0.2)], parcel: nil) == nil)
 print("CloseCode OK")
+
+let aim = CGPoint(x: 100, y: 100)
+let a2 = ShelfMark(id: "A2", center: aim, side: 40)
+let c2 = ShelfMark(id: "C2", center: aim, side: 40)
+func check(_ marks: [ShelfMark], _ expected: String?) {
+    let actual = ShelfMark.direction(target: "C1", marks: marks, aim: aim)
+    assert(actual == expected, "unexpected direction: \(String(describing: actual))")
+}
+check([], nil)
+check([a2], "↗ 右上")
+check([c2], "↑ 上")
+check([ShelfMark(id: "C1", center: aim, side: 40)], "近づける")
+check([a2, ShelfMark(id: "C1", center: CGPoint(x: 40,y: 100), side: 30)], "← 左")
+check([a2, ShelfMark(id: "B2", center: CGPoint(x: 160,y: 100), side: 35)], "↗ 右上")
+check([ShelfMark(id: "D3", center: aim, side: 20)], nil)
+for (id, position) in ShelfMark.grid {
+    let mark = ShelfMark(id: id, center: aim, side: 40)
+    for (target, goal) in ShelfMark.grid where goal != position {
+        let result = ShelfMark.direction(target: target, marks: [mark], aim: aim)!
+        if goal.x != position.x { assert(result.contains(goal.x > position.x ? "右" : "左")) }
+        if goal.y != position.y { assert(result.contains(goal.y > position.y ? "下" : "上")) }
+    }
+}
+print("Shelf guidance OK")

@@ -4,6 +4,7 @@ import VisionKit
 struct Reader: UIViewControllerRepresentable {
     let closeMode: Bool
     let parcel: String?
+    let guide: (String, String?) -> Void
     let read: (String) -> Void
     let fail: (String) -> Void
 
@@ -21,10 +22,16 @@ struct Reader: UIViewControllerRepresentable {
         return scanner
     }
     func updateUIViewController(_ controller: DataScannerViewController, context: Context) {
+        if context.coordinator.owner.parcel != parcel {
+            context.coordinator.resetGuide()
+            context.coordinator.confirm(nil)
+        }
         context.coordinator.owner = self
     }
     static func dismantleUIViewController(_ controller: DataScannerViewController, coordinator: Listener) {
         coordinator.pending?.cancel()
+        coordinator.resetGuide()
+        controller.delegate = nil
         controller.stopScanning()
     }
 
@@ -34,6 +41,24 @@ struct Reader: UIViewControllerRepresentable {
         var leftAt: TimeInterval?
         var pending: Task<Void, Never>?
         var candidate: String?
+        var guideTask: Task<Void, Never>?
+        var direction: String?
+        func resetGuide() {
+            guideTask?.cancel()
+            direction = nil
+        }
+        func navigate(_ marks: [ShelfMark], aim: CGPoint) {
+            guard let parcel = owner.parcel, let target = Sorting.routes[parcel] else { return }
+            let next = ShelfMark.direction(target: target, marks: marks, aim: aim)
+            guard next != direction else { return }
+            resetGuide()
+            direction = next
+            guideTask = Task { @MainActor [weak self] in
+                do { try await Task.sleep(for: .milliseconds(next == nil ? 300 : 150)) } catch { return }
+                guard let self, self.owner.parcel == parcel else { return }
+                self.owner.guide(parcel, next)
+            }
+        }
         func confirm(_ code: String?) {
             guard code != candidate else { return }
             candidate = code
@@ -50,14 +75,21 @@ struct Reader: UIViewControllerRepresentable {
             let b = scanner.view.bounds
             guard min(b.width, b.height) > 0 else { return }
             if owner.closeMode {
+                var marks: [ShelfMark] = []
                 let codes = items.compactMap { item -> CloseCode? in
                     guard case .barcode(let bar) = item, let value = bar.payloadStringValue else { return nil }
                     let r = bar.bounds
                     let width = hypot(r.topLeft.x - r.topRight.x, r.topLeft.y - r.topRight.y)
                     let height = hypot(r.topLeft.x - r.bottomLeft.x, r.topLeft.y - r.bottomLeft.y)
+                    if value.hasPrefix("S") {
+                        let point = CGPoint(x: (r.topLeft.x + r.bottomRight.x)/2,
+                                            y: (r.topLeft.y + r.bottomRight.y)/2)
+                        marks.append(ShelfMark(id: String(value.dropFirst()), center: point, side: min(width, height)))
+                    }
                     return CloseCode(code: value, size: min(width, height) / min(b.width, b.height))
                 }
                 let code = CloseCode.select(codes, parcel: owner.parcel)
+                navigate(marks, aim: CGPoint(x: b.midX, y: b.midY))
                 if code == nil && leftAt == nil { leftAt = ProcessInfo.processInfo.systemUptime }
                 confirm(code)
                 return
