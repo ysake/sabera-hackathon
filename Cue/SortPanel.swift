@@ -7,7 +7,7 @@ struct SortPanel: View {
     @Environment(\.scenePhase) private var phase
     @State private var previousIdleTimer: Bool?
     let commands: CommandManager?
-    @State private var mode = SortMode.phone
+    @State private var mode = SortMode.fixed
     @State private var sessions: [SortMode: Sorting] = [:]
     @State private var products = UserDefaults.standard.dictionary(forKey: "janShelves") as? [String:String] ?? [:]
     @State private var registering: String?
@@ -31,10 +31,10 @@ struct SortPanel: View {
                     ForEach(SortMode.allCases, id: \.self) { option in
                         Text(option.rawValue).tag(option)
                     }
-                }.pickerStyle(.segmented).disabled(current.parcel != nil || destination == "○" || registering != nil)
+                }.pickerStyle(.segmented).disabled(current.awaitingShelf || destination == "○" || registering != nil)
                 if glasses {
                     Toggle("眼鏡に大きく表示", isOn: $largeSigns)
-                        .disabled(current.parcel != nil || !destination.isEmpty)
+                        .disabled(current.awaitingShelf || !destination.isEmpty)
                     Text(mode == .fixed ? "SABERA · 棚の中央から見た方向を表示" : "SABERA · 棚のQRにカメラを向けて誘導")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
@@ -82,15 +82,19 @@ struct SortPanel: View {
                 Text(destination.isEmpty ? hint : destination)
                     .font(destination.isEmpty ? .headline : .largeTitle.bold())
                     .frame(height: 48)
-                if let id = current.parcel {
+                if let id = current.parcel, registering == nil {
                     HStack {
-                        Text(id + "  棚をスキャン")
+                        Text(id + (current.confirmed ? "  照合済み" : "  棚をスキャン"))
                         Spacer()
-                        Button("取消", role: .destructive) { resetParcel() }
+                        Button(current.confirmed ? "終了" : "取消", role: .destructive) { resetParcel() }
                     }
-                    Text(glasses ? "再表示は離してからもう一度荷物に近づける" : "再表示は荷物を円から外し、もう一度スキャン").font(.caption)
+                    if mode == .fixed {
+                        Text(current.confirmed ? "次の商品、または再確認する棚をスキャン" : "別の商品を読むと案内が切り替わります").font(.caption)
+                    } else {
+                        Text(glasses ? "再表示は離してからもう一度荷物に近づける" : "再表示は荷物を円から外し、もう一度スキャン").font(.caption)
+                    }
                 }
-                if current.parcel == nil && registering == nil {
+                if !current.awaitingShelf && registering == nil {
                     Text("商品JANを読むと初回に仕分け先を選べます。机の奥が1、手前が2です。")
                         .font(.caption).foregroundStyle(.secondary)
                     if !products.isEmpty {
@@ -110,7 +114,7 @@ struct SortPanel: View {
                 Button("計測をリセット", role: .destructive) {
                     sessions.removeAll()
                     resetParcel()
-                }.disabled(current.parcel != nil)
+                }.disabled(current.awaitingShelf || registering != nil)
                 Text("平均は荷物の初回読取から棚の照合成功まで。記録はこの画面を閉じるまで有効です。")
                     .font(.caption).foregroundStyle(.secondary)
             }.padding()
@@ -127,7 +131,10 @@ struct SortPanel: View {
             allowed = await AVCaptureDevice.requestAccess(for: .video)
             if !allowed { error = "設定でCueのカメラを許可し、画面を開き直してください" }
         }
-        .onChange(of: mode) { resetParcel() }
+        .onChange(of: mode) { old, _ in
+            sessions[old]?.cancel()
+            resetParcel()
+        }
         .onChange(of: commands == nil) { if commands == nil && glasses { resetParcel() } }
         .onDisappear {
             active = false
@@ -203,12 +210,13 @@ struct SortPanel: View {
 
     func scan(_ code: String) {
         guard active, registering == nil, !glasses || commands != nil else { return }
-        if current.parcel == nil && Sorting.isJAN(code) && products[code] == nil {
+        if (mode == .fixed || current.parcel == nil) && Sorting.isJAN(code) && products[code] == nil {
+            resetParcel()
             registering = code
             return
         }
         let now = ProcessInfo.processInfo.systemUptime
-        let event = sessions[mode, default: Sorting()].read(code, at: now, products: products)
+        let event = sessions[mode, default: Sorting()].read(code, at: now, products: products, mode: mode)
         let feedback = UINotificationFeedbackGenerator()
         switch event {
         case .guide(let shelf), .wrong(let shelf):
@@ -226,6 +234,7 @@ struct SortPanel: View {
             if glasses, let commands { display(text, on: commands) }
             if wrong { feedback.notificationOccurred(.error) }
             else { UIImpactFeedbackGenerator(style: .medium).impactOccurred() }
+            if mode == .fixed { return }
             timer = Task { @MainActor in
                 do { try await Task.sleep(for: .seconds(2)) } catch { return }
                 clear()

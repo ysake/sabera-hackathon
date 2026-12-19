@@ -62,13 +62,13 @@ struct Reader: UIViewControllerRepresentable {
                 self.owner.guide(parcel, next)
             }
         }
-        func confirm(_ code: String?) {
+        func confirm(_ code: String?, delay: Int = 180) {
             guard code != candidate else { return }
             candidate = code
             pending?.cancel()
             guard let code else { return }
             pending = Task { @MainActor [weak self] in
-                do { try await Task.sleep(for: .milliseconds(180)) } catch { return }
+                do { try await Task.sleep(for: .milliseconds(delay)) } catch { return }
                 guard let self, self.owner.closeMode, self.candidate == code else { return }
                 self.deliver(code)
             }
@@ -97,12 +97,14 @@ struct Reader: UIViewControllerRepresentable {
                     let extent = Sorting.isJAN(value) ? max(width, height) : min(width, height)
                     return CloseCode(code: value, size: extent / min(b.width, b.height))
                 }
-                let code = CloseCode.select(codes, parcel: owner.parcel)
+                let code = CloseCode.select(codes, parcel: owner.parcel, mode: owner.mode)
                 if owner.mode == .camera {
                     navigate(marks, aim: CGPoint(x: b.midX, y: b.midY))
                 }
                 if code == nil && leftAt == nil { leftAt = ProcessInfo.processInfo.systemUptime }
-                confirm(code)
+                // A single large code is unambiguous. Keep a brief dwell for smaller candidates.
+                let clearHit = codes.count == 1 && codes[0].size >= 0.36
+                confirm(code, delay: owner.mode == .fixed ? (clearHit ? 0 : 60) : 180)
                 return
             }
             let aim = CGPoint(x: b.midX, y: b.midY)

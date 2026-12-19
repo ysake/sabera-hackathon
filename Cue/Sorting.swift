@@ -74,10 +74,13 @@ struct CloseCode {
     let code: String
     let size: Double // apparent side length relative to the short view dimension
 
-    static func select(_ codes: [CloseCode], parcel: String?) -> String? {
+    static func select(_ codes: [CloseCode], parcel: String?, mode: SortMode = .camera) -> String? {
         let ranked = codes.sorted { $0.size > $1.size }
-        guard let first = ranked.first, first.size >= 0.30 else { return nil }
+        guard let first = ranked.first, first.size >= (mode == .fixed ? 0.24 : 0.30) else { return nil }
         if ranked.count > 1 && first.size < ranked[1].size * 1.25 { return nil }
+        if mode == .fixed && (Sorting.routes[first.code] != nil || Sorting.isJAN(first.code)) {
+            return first.code
+        }
         if let parcel {
             guard first.code == parcel ||
                 Sorting.routes.values.contains(where: { "S" + $0 == first.code }) else { return nil }
@@ -106,14 +109,24 @@ struct Sorting {
     static let routes = ["P01":"B2", "P02":"A1", "P03":"C1", "P04":"A2", "P05":"C2", "P06":"B1"]
     var metrics = Metrics()
     private(set) var parcel: String?
+    private(set) var confirmed = false
+    private var counted = false
+    var awaitingShelf: Bool { parcel != nil && !confirmed }
     private var start = 0.0
     enum Event: Equatable {
         case guide(String), wrong(String), done, busy, unknown, idle
     }
-    mutating func cancel() { parcel = nil; target = nil }
-    mutating func read(_ code: String, at now: Double, products: [String:String] = [:]) -> Event {
+    mutating func cancel() {
+        parcel = nil
+        target = nil
+        confirmed = false
+        counted = false
+    }
+    mutating func read(_ code: String, at now: Double, products: [String:String] = [:], mode: SortMode = .phone) -> Event {
         let registered = Self.isJAN(code) ? products[code] : nil
         if let shelf = Self.routes[code] ?? registered, ShelfMark.grid[shelf] != nil {
+            // After successful sorting, even the same JAN starts a new unit.
+            if mode == .fixed && (counted || parcel != code) { cancel() }
             if let parcel {
                 guard parcel == code else { return .busy }
                 metrics.repeats += 1
@@ -127,12 +140,16 @@ struct Sorting {
         guard code.first == "S", Self.routes.values.contains(String(code.dropFirst())) else { return .unknown }
         guard parcel != nil, let target else { return .idle }
         guard code == "S" + target else {
+            confirmed = false
             metrics.errors += 1
             return .wrong(target)
         }
-        metrics.count += 1
-        metrics.seconds += now - start
-        cancel()
+        if !counted {
+            metrics.count += 1
+            metrics.seconds += now - start
+            counted = true
+        }
+        if mode == .fixed { confirmed = true } else { cancel() }
         return .done
     }
 }
