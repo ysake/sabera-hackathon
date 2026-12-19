@@ -1,8 +1,8 @@
-# Cue の構成と仕分け支援のしくみ
+# SABAKERU の構成と仕分け支援のしくみ
 
 2026年12月19日、初版 [dd9e130](https://github.com/ysake/sabera-hackathon/commit/dd9e130) にA方式の再照合対応を反映。操作手順は [README](../README.md) を参照。
 
-Cue は iPhone で商品のバーコードと棚の QR を読み、正しい仕分け先を照合する試作アプリです。**判断と計測は iPhone が担当し、SABERA は作業者の視界に案内を短時間表示します。** 現在は発表メモの試作と仕分け支援が同じアプリに入っています。
+SABAKERU は iPhone で商品のバーコードと棚の QR を読み、正しい仕分け先を照合する試作アプリです。**判断と計測は iPhone が担当し、SABERA は作業者の視界に案内を表示します。** ホームで接続先と案内方式を選び、仕分け画面で照合と集計を行います。
 
 ## 1. 全体構成
 
@@ -34,7 +34,7 @@ iOS 18.2 以上。実機ビルドには Xcode 27.1 RC を使用。実行時に�
 | 接続 | `SaberaIOS.initialize` で初期化し、`GlassManager` でデバイス選択・切断。接続状態を購読し、接続先から `CommandManager` を生成 |
 | 大きな表示 | UIKit / Core Graphics で 480×224 の白黒画像を描画。1画素1バイトの `KotlinByteArray` に変換し、`sendCanvasImage` で 576×360 の中央（48, 68）に配置。消去は `removeCanvasImage` と `clearCanvas` |
 | 文字表示 | 大きな表示をオフにすると `enterEmptyScreenPage` と `sendEmptyScreenContent` を使用。キャンバス非対応時の代替手段 |
-| 入力 | `gestureEvents` は発表メモのページ操作に使用。仕分けはスキャンで進行。マイク・IMU・専用ナビ機能は未使用 |
+| 入力 | 仕分けはスキャンで進行。マイク・IMU・専用ナビ機能は未使用 |
 
 Bluetooth のパケット処理は SDK に任せています。[キャンバス機能](https://github.com/jig-SABERA/sabera-sdk/blob/d980e0e6b7c13f409caad19f8535202bf70ba0f4/docs/pages/index.md) は FEATURE_VERSION 1.2.0 以上が前提です。
 
@@ -100,8 +100,8 @@ flowchart TD
 |---|---|
 | 模擬荷物6件、棚の3列×2段の配置 | `Sorting.routes` と `ShelfMark.grid` に固定 |
 | 商品JANと仕分け先 | `UserDefaults` の `janShelves`。同一JANは同じ行き先。個体識別はしない |
-| 接続先ID、拡大表示設定、発表メモ | 端末内の `UserDefaults` / `AppStorage` |
-| 処理中の商品・完了数・平均秒・誤照合数・再表示数 | 仕分け画面のメモリ内で3方式別に保持。リセットまたは画面を閉じると破棄 |
+| 接続先ID、拡大表示設定 | 端末内の `UserDefaults` / `AppStorage` |
+| 処理中の商品・完了数・平均秒・誤照合数・再表示数 | 処理中の商品はホームに戻ると解除。集計は方式別にアプリ終了または実績リセットまで保持 |
 
 平均秒は完了した商品の初回読取から正しい棚の照合まで。初回登録時は登録直後から測ります。iPhone単体とA・Bでは読み取り条件も異なるため、計測値には照準合わせの違いも含まれます。自動ロックは仕分け画面がアクティブな間だけ抑止します。
 
@@ -109,7 +109,7 @@ flowchart TD
 
 | ファイル | 担当 |
 |---|---|
-| [Cue.swift](../Cue/Cue.swift) | 起動、SDK初期化、接続、仕分けへの遷移、発表メモ |
+| [Cue.swift](../Cue/Cue.swift) | 起動、SDK初期化、接続、仕分けへの遷移 |
 | [SortPanel.swift](../Cue/SortPanel.swift) | モード選択、JAN登録、セッション管理、振動、表示時間 |
 | [Reader.swift](../Cue/Reader.swift) | VisionKitの認識イベント、近接判定の待機、Bの誘導更新 |
 | [Sorting.swift](../Cue/Sorting.swift) | コード選択、JAN検証、照合、計測、方向計算 |
@@ -117,9 +117,9 @@ flowchart TD
 | [SdkFlowObserver.swift](../Cue/SdkFlowObserver.swift) / [NSUserDefaultsDevicePersistence.swift](../Cue/NSUserDefaultsDevicePersistence.swift) | 公式サンプル由来のイベント購読・接続先保存 |
 | [Tests/main.swift](../Tests/main.swift) | 照合、近接候補、方向推定、方式別集計、JANのロジックテスト |
 
-## 6. 仕分け専用アプリにする場合の検討案
+## 6. 業務システムとの連携案
 
-以下は将来案です。現在のCueには外付けスキャナー接続やWMS連携はありません。
+以下は将来案です。現在のSABAKERUには外付けスキャナー接続やWMS連携はありません。
 
 ```mermaid
 flowchart LR
@@ -128,6 +128,5 @@ flowchart LR
     App --> SDK["公式SDK"] --> Glass["SABERA"]
 ```
 
-- 発表メモと仕分けの入口を分け、専用アプリでは接続確認から仕分け開始まで直接進めるようにする。名称、アイコン、Bundle Identifier、既存の登録データの扱いは未決定。
 - スキャナーの入力と業務判定を分ける。コードの値しか得られない機器にはAを使い、Bは画像内の座標が得られる場合に限定する。
 - 実運用では同じJANの商品でも荷物別に行き先が変わる可能性があるため、WMSが発行する荷物IDとの対応と二重登録防止を設計する。

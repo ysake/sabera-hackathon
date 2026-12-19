@@ -5,7 +5,7 @@ import SaberaIOSBridge
 final class GlassContext: PlatformContext {}
 
 @main
-struct CueApp: App {
+struct SabakeruApp: App {
     @Environment(\.scenePhase) var phase
     init() {
         GlassesSDK.shared.setProd(isProd: true)
@@ -24,130 +24,147 @@ struct Panel: View {
     @State private var observer: SdkFlowObserver?
     @State private var client: GlassClient?
     @State private var commands: CommandManager?
-    @State private var message = "ysake"
     @State private var status = ""
-    @AppStorage("cue.script") private var script = "自己紹介　ysakeです\n課題　話すときに手元を見てしまう\n実演　眼鏡をタップして次へ\n結び　目線を上げたまま話せます"
-    @State private var gestures: SdkFlowObserver?
-    @State private var cards: [String] = []
-    @State private var index = 0
-    @State private var lastGesture = ""
-
-    private var lines: [String] {
-        script.split(whereSeparator: { $0.isNewline })
-            .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-    }
-
-    private func show(_ position: Int) {
-        guard cards.indices.contains(position) else { return }
-        index = position
-        commands?.sendEmptyScreenContent(content: "\(position + 1)/\(cards.count)  \(cards[position])")
-    }
-
-    private func stop() {
-        cards = []
-        commands?.enterHomePage()
-    }
-
-    private func observeGestures() {
-        gestures?.cancel()
-        gestures = nil
-        cards = []
-        lastGesture = ""
-        guard let commands else { return }
-        let listener = SdkFlowObserver(onValue: { value in
-            guard let gesture = value as? GestureType else { return }
-            lastGesture = gesture.name
-            guard !cards.isEmpty else { return }
-            switch gesture.name {
-            case "SINGLE_TAP": show(index + 1)
-            case "DOUBLE_TAP": show(index - 1)
-            case "HOLD": stop()
-            default: break
-            }
-        }, onError: { status = $0.localizedDescription })
-        gestures = listener
-        listener.collect(commands.gestureEvents)
-    }
+    @State private var mode: SortMode = .fixed
+    @State private var busy = false
+    @State private var showScanner = false
+    @State private var confirmDisconnect = false
+    @State private var sessions: [SortMode: Sorting] = [:]
+    @AppStorage("largeSigns") private var largeSigns = true
     private let manager = GlassManager.companion.shared
+    private var needsGlasses: Bool { mode != .phone && commands == nil }
 
     var body: some View {
         NavigationStack {
-            Form {
-                Image("SabakeruLogo")
-                    .resizable()
-                    .scaledToFit()
-                    .frame(maxHeight: 106)
-                    .frame(maxWidth: .infinity)
-                    .accessibilityLabel("SABAKERU")
-                    .listRowBackground(Color.white)
-                Section {
-                    NavigationLink {
-                        SortPanel(commands: commands)
-                    } label: {
-                        Label("仕分けを開始", systemImage: "barcode.viewfinder")
-                            .font(.headline)
-                    }.disabled(!cards.isEmpty)
-                }
-                Section("貸出機の番号を確認して選択") {
-                    if let client {
-                        Text(client.deviceName ?? client.deviceIdentifier)
-                        Button("切断") {
-                            manager.disconnect(glassClient: client) { error in
-                                DispatchQueue.main.async { status = error?.localizedDescription ?? "" }
-                            }
-                        }
-                    } else {
-                        Button("SABERAを探す") {
-                            manager.showAutomaticSelectionDialog(context: GlassContext()) { _, error in
-                                DispatchQueue.main.async { status = error?.localizedDescription ?? "" }
-                            }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 22) {
+                    Image("SabakeruLogo")
+                        .resizable().scaledToFit().frame(maxWidth: 248)
+                        .accessibilityLabel("SABAKERU")
+                    device
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("仕分け方法").font(.headline)
+                        ForEach([SortMode.fixed, .camera, .phone], id: \.self) { option in
+                            modeButton(option)
                         }
                     }
-                    if !status.isEmpty { Text(status) }
-                }
-                Section("発表メモ") {
-                    if cards.isEmpty {
-                        TextField("1行に1枚のメモ", text: $script, axis: .vertical)
-                            .lineLimit(4...8)
-                        Button("メモを開始（\(lines.count)枚）") {
-                            cards = lines
-                            commands?.enterEmptyScreenPage()
-                            show(0)
-                        }.disabled(commands == nil || lines.isEmpty)
-                    } else {
-                        Text("\(index + 1) / \(cards.count)").foregroundStyle(.secondary)
-                        Text(cards[index]).font(.title2.bold())
-                        HStack {
-                            Button("戻る") { show(index - 1) }.disabled(index == 0)
-                            Spacer()
-                            Button("次へ") { show(index + 1) }.disabled(index == cards.count - 1)
-                        }.buttonStyle(.bordered)
-                        Button("終了してホームに戻す") { stop() }
+                    if mode != .phone {
+                        Toggle("眼鏡に大きく表示", isOn: $largeSigns)
+                            .font(.subheadline).tint(.signal)
                     }
-                    Text("1タップで次へ、2タップで戻る、長押しで終了")
-                        .font(.footnote)
-                    if !lastGesture.isEmpty { Text("受信　\(lastGesture)").font(.caption) }
-                }
-                Section("眼鏡に表示する文") {
-                    TextField("メッセージ", text: $message, axis: .vertical)
-                    Button("眼鏡に送る") {
-                        commands?.enterEmptyScreenPage()
-                        commands?.sendEmptyScreenContent(content: message)
-                    }.disabled(commands == nil || message.isEmpty)
-                    Button("ホームに戻す") { commands?.enterHomePage() }
-                        .disabled(commands == nil)
-                }.disabled(!cards.isEmpty)
-            }.navigationTitle("SABAKERU")
-                .toolbar(.hidden, for: .navigationBar)
-                .scrollDismissesKeyboard(.immediately)
-        }.onAppear {
+                }.padding(.horizontal, 22).padding(.bottom, 18)
+            }
+            .safeAreaInset(edge: .bottom) {
+                Button {
+                    if needsGlasses { connect() } else { showScanner = true }
+                } label: {
+                    HStack {
+                        Text(needsGlasses ? "SABERAを接続" : "仕分けを開始")
+                        Spacer()
+                        Image(systemName: needsGlasses ? "eyeglasses" : "arrow.right")
+                    }.font(.headline).padding(.horizontal, 22).frame(height: 60)
+                        .foregroundStyle(.white).background(.black, in: RoundedRectangle(cornerRadius: 17))
+                }.disabled(busy).padding(.horizontal, 22).padding(.vertical, 10).background(.white)
+            }
+            .navigationDestination(isPresented: $showScanner) {
+                SortPanel(commands: commands, mode: $mode, sessions: $sessions)
+            }
+            .toolbar(.hidden, for: .navigationBar)
+        }
+        .preferredColorScheme(.light)
+        .tint(.inkOrange)
+        .onAppear {
             guard observer == nil else { return }
             observer = SdkFlowObserver(onValue: { value in
                 client = value as? GlassClient
                 commands = client?.createCommandManager()
-                observeGestures()
+                if client != nil { status = "" }
             }, onError: { status = $0.localizedDescription })
             observer?.collect(manager.connectedDevice)
+        }
+    }
+
+    private var device: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 12) {
+                Image(systemName: "eyeglasses").font(.title2)
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 6) {
+                        Circle().fill(client == nil ? Color.gray : .green).frame(width: 8, height: 8)
+                        Text(client == nil ? "SABERA 未接続" : "SABERA 接続済み").font(.headline)
+                    }
+                    Text(client.map { $0.deviceName ?? $0.deviceIdentifier } ?? "本体の番号を確認して接続")
+                        .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Spacer()
+                if busy { ProgressView() }
+                else if client != nil {
+                    Button("切断") { confirmDisconnect = true }
+                } else if mode == .phone {
+                    Button("接続") { connect() }
+                }
+            }
+            if !status.isEmpty { Text(status).font(.caption).foregroundStyle(.red) }
+        }.padding(16).background(Color.workSurface, in: RoundedRectangle(cornerRadius: 18))
+            .confirmationDialog("SABERAを切断しますか？", isPresented: $confirmDisconnect, titleVisibility: .visible) {
+                Button("切断", role: .destructive) {
+                    guard let client else { return }
+                    busy = true
+                    manager.disconnect(glassClient: client) { error in
+                        DispatchQueue.main.async { busy = false; status = error?.localizedDescription ?? "" }
+                    }
+                }
+            }
+    }
+
+    private func connect() {
+        guard !busy else { return }
+        busy = true
+        status = ""
+        manager.showAutomaticSelectionDialog(context: GlassContext()) { _, error in
+            DispatchQueue.main.async { busy = false; status = error?.localizedDescription ?? "" }
+        }
+    }
+
+    private func modeButton(_ option: SortMode) -> some View {
+        let selected = option == mode
+        return Button { mode = option } label: {
+            HStack(spacing: 14) {
+                Image(systemName: option.symbol).font(.title2).frame(width: 32)
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(option.rawValue).font(.headline)
+                    Text(option.help).font(.subheadline).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                    .font(.title3).foregroundStyle(selected ? Color.inkOrange : .secondary)
+            }.padding(16).frame(maxWidth: .infinity, minHeight: 80)
+                .background(selected ? Color.signal.opacity(0.065) : .white, in: RoundedRectangle(cornerRadius: 17))
+                .overlay(RoundedRectangle(cornerRadius: 17).stroke(selected ? Color.signal : .black.opacity(0.13), lineWidth: selected ? 2 : 1))
+                .contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+extension Color {
+    static let signal = Color(red: 1, green: 0.27, blue: 0)
+    static let inkOrange = Color(red: 0.73, green: 0.19, blue: 0)
+    static let workSurface = Color(white: 0.96)
+}
+
+extension SortMode {
+    var symbol: String {
+        switch self {
+        case .fixed: "square.grid.3x2.fill"
+        case .camera: "viewfinder"
+        case .phone: "iphone"
+        }
+    }
+    var help: String {
+        switch self {
+        case .fixed: "眼鏡に矢印と棚番号を表示"
+        case .camera: "棚のQRをもとに眼鏡で誘導"
+        case .phone: "眼鏡を使わず画面で確認"
         }
     }
 }

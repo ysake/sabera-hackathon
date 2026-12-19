@@ -7,8 +7,9 @@ struct SortPanel: View {
     @Environment(\.scenePhase) private var phase
     @State private var previousIdleTimer: Bool?
     let commands: CommandManager?
-    @State private var mode = SortMode.fixed
-    @State private var sessions: [SortMode: Sorting] = [:]
+    @Binding var mode: SortMode
+    @Binding var sessions: [SortMode: Sorting]
+    @State private var confirmReset = false
     @State private var products = UserDefaults.standard.dictionary(forKey: "janShelves") as? [String:String] ?? [:]
     @State private var registering: String?
     @State private var initialCode: String?
@@ -27,20 +28,18 @@ struct SortPanel: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 14) {
-                Picker("案内方式", selection: $mode) {
-                    ForEach(SortMode.allCases, id: \.self) { option in
-                        Text(option.rawValue).tag(option)
+                HStack {
+                    Label(mode.rawValue, systemImage: mode.symbol).font(.headline)
+                    Spacer()
+                    if glasses {
+                        Label(commands == nil ? "未接続" : "接続中", systemImage: "eyeglasses")
+                            .font(.subheadline).foregroundStyle(.secondary)
                     }
-                }.pickerStyle(.segmented).disabled(current.awaitingShelf || destination == "○" || registering != nil)
-                if glasses {
-                    Toggle("眼鏡に大きく表示", isOn: $largeSigns)
-                        .disabled(current.awaitingShelf || !destination.isEmpty)
-                    Text(mode == .fixed ? "SABERA · 棚の中央から見た方向を表示" : "SABERA · 棚のQRにカメラを向けて誘導")
-                        .font(.footnote).foregroundStyle(.secondary)
                 }
                 if let code = registering {
                     VStack(spacing: 12) {
                         Text("商品の仕分け先を選択").font(.headline)
+                        Text("奥が1、手前が2").font(.caption).foregroundStyle(.secondary)
                         Text("JAN  " + code).monospacedDigit()
                         Grid {
                             ForEach([["A1","B1","C1"],["A2","B2","C2"]], id: \.self) { row in
@@ -61,41 +60,34 @@ struct SortPanel: View {
                             }
                         }
                         Button("登録をやめる") { registering = nil }
-                    }.frame(height: 230)
+                    }.frame(minHeight: 244).frame(maxWidth: .infinity).background(.white, in: RoundedRectangle(cornerRadius: 20))
                 } else if glasses && commands == nil {
-                    Text("前の画面でSABERAに接続してください")
+                    ContentUnavailableView("SABERA 未接続", systemImage: "eyeglasses", description: Text("ホームに戻り、SABERAを接続してください。"))
                 } else if !error.isEmpty {
-                    Text(error)
+                    ContentUnavailableView("カメラを使用できません", systemImage: "camera", description: Text(error))
                 } else if allowed {
                     Reader(mode: mode, parcel: current.parcel, target: current.target, initialCode: initialCode, guide: guide, read: { [mode] code in
                         if self.mode == mode { scan(code) }
                     }, fail: { error = $0 })
                         .id(mode)
-                        .frame(height: 230).clipShape(RoundedRectangle(cornerRadius: 20))
+                        .frame(height: 258).clipShape(RoundedRectangle(cornerRadius: 20))
                         .overlay {
                             if !glasses {
-                            Circle().stroke(.mint, lineWidth: 3).frame(width: 84, height: 84)
-                                .overlay(Image(systemName: "plus").foregroundStyle(.white))
+                                Circle().stroke(Color.signal, lineWidth: 3).frame(width: 84, height: 84)
+                                    .overlay(Image(systemName: "plus").foregroundStyle(.white))
                             }
                         }.allowsHitTesting(false)
                 }
-                Text(destination.isEmpty ? hint : destination)
-                    .font(destination.isEmpty ? .headline : .largeTitle.bold())
-                    .frame(height: 48)
-                if let id = current.parcel, registering == nil {
-                    HStack {
-                        Text(id + (current.confirmed ? "  照合済み" : "  棚をスキャン"))
-                        Spacer()
-                        Button(current.confirmed ? "終了" : "取消", role: .destructive) { resetParcel() }
-                    }
-                    if mode == .fixed {
-                        Text(current.confirmed ? "次の商品、または再確認する棚をスキャン" : "別の商品を読むと案内が切り替わります").font(.caption)
-                    } else {
-                        Text(glasses ? "再表示は離してからもう一度荷物に近づける" : "再表示は荷物を円から外し、もう一度スキャン").font(.caption)
-                    }
+                if registering == nil && allowed && error.isEmpty && (!glasses || commands != nil) {
+                    instruction
                 }
+                HStack(spacing: 0) {
+                    metric("完了", String(current.metrics.count))
+                    metric("平均秒", current.metrics.count == 0 ? "—" : String(format: "%.2f", current.metrics.average))
+                    metric("誤照合", String(current.metrics.errors))
+                }.padding(.vertical, 14).background(.white, in: RoundedRectangle(cornerRadius: 18))
                 if !current.awaitingShelf && registering == nil {
-                    Text("商品JANを読むと初回に仕分け先を選べます。机の奥が1、手前が2です。")
+                    Text("初めて読む商品は、JANコードをスキャンして仕分け先を登録します。")
                         .font(.caption).foregroundStyle(.secondary)
                     if !products.isEmpty {
                         Menu("登録商品の仕分け先を変更") {
@@ -105,22 +97,33 @@ struct SortPanel: View {
                         }
                     }
                 }
-                Grid(horizontalSpacing: 16, verticalSpacing: 10) {
-                    GridRow { ForEach(["表示先","完了","平均秒","誤照合","再表示"], id: \.self) { Text($0) } }
-                    ForEach(SortMode.allCases, id: \.self) { option in
-                        row(option.rawValue, sessions[option]?.metrics ?? Metrics())
-                    }
-                }.font(.subheadline.monospacedDigit()).padding(.vertical)
-                Button("計測をリセット", role: .destructive) {
-                    sessions.removeAll()
-                    resetParcel()
-                }.disabled(current.awaitingShelf || registering != nil)
-                Text("平均は荷物の初回読取から棚の照合成功まで。記録はこの画面を閉じるまで有効です。")
-                    .font(.caption).foregroundStyle(.secondary)
+                DisclosureGroup("方式別の実績") {
+                    Grid(horizontalSpacing: 12, verticalSpacing: 10) {
+                        GridRow { ForEach(["表示先","完了","平均秒","誤照合","再表示"], id: \.self) { Text($0) } }
+                        ForEach(SortMode.allCases, id: \.self) { option in
+                            row(option.rawValue, sessions[option]?.metrics ?? Metrics())
+                        }
+                    }.font(.subheadline.monospacedDigit()).padding(.vertical)
+                    Text("初回の読み取りから正解までを計測。実績はアプリ終了まで保持します。")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Button("全方式の実績をリセット", role: .destructive) {
+                        confirmReset = true
+                    }.padding(.top, 8).disabled(current.awaitingShelf || registering != nil)
+                }.padding().background(.white, in: RoundedRectangle(cornerRadius: 16))
             }.padding()
-        }.navigationTitle("仕分け").navigationBarTitleDisplayMode(.inline)
+        }
+        .background(Color.workSurface)
+        .navigationTitle("仕分け").navigationBarTitleDisplayMode(.inline)
+        .toolbar(.visible, for: .navigationBar)
+        .confirmationDialog("全方式の実績を消去しますか？", isPresented: $confirmReset, titleVisibility: .visible) {
+            Button("リセット", role: .destructive) {
+                sessions.removeAll()
+                resetParcel()
+            }
+        }
         .onAppear {
             active = true
+            resetParcel()
             keepAwake(phase == .active)
         }
         .onChange(of: phase) { _, next in
@@ -139,8 +142,39 @@ struct SortPanel: View {
         .onDisappear {
             active = false
             keepAwake(false)
-            clear()
+            resetParcel()
         }
+    }
+
+    private func metric(_ title: String, _ value: String) -> some View {
+        VStack(spacing: 4) {
+            Text(value).font(.title2.bold().monospacedDigit())
+            Text(title).font(.caption).foregroundStyle(.secondary)
+        }.frame(maxWidth: .infinity)
+    }
+
+    private var instruction: some View {
+        let success = destination == "○" || current.confirmed
+        let accent: Color = success ? .mint : Color(red: 1, green: 0.53, blue: 0.24)
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Label(success ? "照合完了" : current.awaitingShelf ? "棚をスキャン" : "商品をスキャン",
+                      systemImage: success ? "checkmark.circle.fill" : "barcode.viewfinder")
+                    .font(.subheadline.bold()).foregroundStyle(accent)
+                Spacer()
+                if current.parcel != nil {
+                    Button(current.confirmed ? "終了" : "取消") { resetParcel() }
+                        .font(.subheadline).buttonStyle(.bordered).tint(.white)
+                }
+            }
+            Text(destination.isEmpty ? hint : destination)
+                .font(destination.isEmpty ? .headline : .system(size: 40, weight: .heavy))
+                .minimumScaleFactor(0.6).lineLimit(2)
+            if let parcel = current.parcel {
+                Text("商品  " + parcel).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+            }
+        }.padding(18).frame(maxWidth: .infinity, minHeight: 110, alignment: .leading)
+            .foregroundStyle(.white).background(Color(white: 0.09), in: RoundedRectangle(cornerRadius: 18))
     }
 
     private func keepAwake(_ enabled: Bool) {
@@ -212,7 +246,7 @@ struct SortPanel: View {
     }
 
     func scan(_ code: String) {
-        guard active, registering == nil, !glasses || commands != nil else { return }
+        guard active, !confirmReset, registering == nil, !glasses || commands != nil else { return }
         if (mode == .fixed || current.parcel == nil) && Sorting.isJAN(code) && products[code] == nil {
             resetParcel()
             registering = code
