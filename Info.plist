@@ -2,6 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>NSCameraUsageDescription</key>
+	<string>荷物と棚のバーコードを読み取り、端末内で照合します。</string>
 	<key>NSAccessorySetupBluetoothServices</key>
 	<array>
 		<string>00005536-0000-1000-8000-00805F9B34FB</string>

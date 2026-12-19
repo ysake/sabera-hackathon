@@ -34,3 +34,17 @@ open Cue.xcodeproj
 ## サンプルコードと SDK
 
 `Cue/SdkFlowObserver.swift` と `Cue/NSUserDefaultsDevicePersistence.swift` は [公式サンプル](https://github.com/jig-SABERA/sabera-sdk) から利用しています。[ライセンス](Cue/Sample-LICENSE.txt)・[NOTICE](Cue/NOTICE.txt) を参照してください。SDK 本体には別途 SDK 利用規約が適用されます。
+
+## 手持ちiPhoneでの仕分け実験（Issue #1）
+
+Macで [デモラベル](docs/demo.html) をローカルで開き、Cue の「仕分けを開始」でカメラを許可します。模擬荷物6件と棚6か所にQRコードを使用しています。実際の物流ラベルやWMSには未対応です。
+
+1. iPhoneまたはSABERAを選び、左の荷物 P01 を中央の円に合わせます。案内は2秒間です。
+2. 右の棚 A1 を読むと誤照合、B2 を読むと完了です。表示を見逃したら荷物を円から0.5秒以上外して再度読み取ります。
+3. 完了後に表示先を切り替えて比較できます。表示先別の件数、平均秒、誤照合、再表示回数は画面を閉じるまで保持します。平均秒は完了分だけを集計し、取消は含みません。実際に棚へ投入したかは判定しません。
+
+照合ロジックのテストは次のコマンドで実行できます。
+
+```sh
+swiftc Cue/Sorting.swift Tests/main.swift -o /tmp/sort-check && /tmp/sort-check
+```

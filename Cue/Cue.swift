@@ -2,7 +2,7 @@ import SwiftUI
 import SaberaAppSDK
 import SaberaIOSBridge
 
-final class Context: PlatformContext {}
+final class GlassContext: PlatformContext {}
 
 @main
 struct CueApp: App {
@@ -73,6 +73,14 @@ struct Panel: View {
     var body: some View {
         NavigationStack {
             Form {
+                Section {
+                    NavigationLink {
+                        SortPanel(commands: commands)
+                    } label: {
+                        Label("仕分けを開始", systemImage: "barcode.viewfinder")
+                            .font(.headline)
+                    }.disabled(!cards.isEmpty)
+                }
                 Section("貸出機の番号を確認して選択") {
                     if let client {
                         Text(client.deviceName ?? client.deviceIdentifier)
@@ -83,7 +91,7 @@ struct Panel: View {
                         }
                     } else {
                         Button("SABERAを探す") {
-                            manager.showAutomaticSelectionDialog(context: Context()) { _, error in
+                            manager.showAutomaticSelectionDialog(context: GlassContext()) { _, error in
                                 DispatchQueue.main.async { status = error?.localizedDescription ?? "" }
                             }
                         }

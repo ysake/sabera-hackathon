@@ -1,0 +1,129 @@
+import SwiftUI
+import SaberaAppSDK
+import VisionKit
+import AVFoundation
+
+struct SortPanel: View {
+    let commands: CommandManager?
+    @State private var glasses = false
+    @State private var phone = Sorting()
+    @State private var hud = Sorting()
+    @State private var allowed = false
+    @State private var error = ""
+    @State private var hint = "荷物を中央の円に合わせる"
+    @State private var destination = ""
+    @State private var timer: Task<Void, Never>?
+    @State private var active = false
+    private var current: Sorting { glasses ? hud : phone }
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 14) {
+                Picker("表示先", selection: $glasses) {
+                    Text("iPhone").tag(false)
+                    Text("SABERA").tag(true)
+                }.pickerStyle(.segmented).disabled(current.parcel != nil)
+                if glasses && commands == nil {
+                    Text("前の画面でSABERAに接続してください")
+                } else if !error.isEmpty {
+                    Text(error)
+                } else if allowed {
+                    Reader(read: scan, fail: { error = $0 })
+                        .frame(height: 230).clipShape(RoundedRectangle(cornerRadius: 20))
+                        .overlay {
+                            Circle().stroke(.mint, lineWidth: 3).frame(width: 84, height: 84)
+                                .overlay(Image(systemName: "plus").foregroundStyle(.white))
+                        }.allowsHitTesting(false)
+                }
+                Text(destination.isEmpty ? hint : destination)
+                    .font(destination.isEmpty ? .headline : .largeTitle.bold())
+                    .frame(height: 48)
+                if let id = current.parcel {
+                    HStack {
+                        Text(id + "  棚をスキャン")
+                        Spacer()
+                        Button("取消", role: .destructive) { resetParcel() }
+                    }
+                    Text("再表示は荷物を円から外し、もう一度スキャン").font(.caption)
+                }
+                Grid(horizontalSpacing: 16, verticalSpacing: 10) {
+                    GridRow { ForEach(["表示先","完了","平均秒","誤照合","再表示"], id: \.self) { Text($0) } }
+                    row("iPhone", phone.metrics)
+                    row("SABERA", hud.metrics)
+                }.font(.subheadline.monospacedDigit()).padding(.vertical)
+                Button("計測をリセット", role: .destructive) {
+                    phone = Sorting()
+                    hud = Sorting()
+                    resetParcel()
+                }.disabled(current.parcel != nil)
+                Text("平均は荷物の初回読取から棚の照合成功まで。記録はこの画面を閉じるまで有効です。")
+                    .font(.caption).foregroundStyle(.secondary)
+            }.padding()
+        }.navigationTitle("仕分け").navigationBarTitleDisplayMode(.inline)
+        .onAppear { active = true }
+        .task {
+            guard DataScannerViewController.isSupported else { error = "この端末は読み取り非対応です"; return }
+            allowed = await AVCaptureDevice.requestAccess(for: .video)
+            if !allowed { error = "設定でCueのカメラを許可し、画面を開き直してください" }
+        }
+        .onChange(of: glasses) { resetParcel() }
+        .onChange(of: commands == nil) { if commands == nil && glasses { resetParcel() } }
+        .onDisappear { active = false; clear() }
+    }
+
+    func row(_ name: String, _ m: Metrics) -> some View {
+        GridRow {
+            Text(name)
+            Text(String(m.count))
+            Text(m.count == 0 ? "—" : String(format: "%.2f", m.average))
+            Text(String(m.errors))
+            Text(String(m.repeats))
+        }
+    }
+
+    func clear() {
+        timer?.cancel()
+        timer = nil
+        if glasses && !destination.isEmpty { commands?.sendEmptyScreenContent(content: " ") }
+        destination = ""
+    }
+
+    func resetParcel() {
+        clear()
+        phone.cancel()
+        hud.cancel()
+        hint = "荷物を中央の円に合わせる"
+    }
+
+    func scan(_ code: String) {
+        guard active, !glasses || commands != nil else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        let event = glasses ? hud.read(code, at: now) : phone.read(code, at: now)
+        let feedback = UINotificationFeedbackGenerator()
+        switch event {
+        case .guide(let shelf), .wrong(let shelf):
+            let wrong = event == .wrong(shelf)
+            timer?.cancel()
+            hint = wrong ? "棚が違います" : "棚をスキャン"
+            let text = wrong ? "×  正解 " + shelf : "棚   " + shelf
+            destination = glasses ? (wrong ? "棚が違います" : "眼鏡に送信") : text
+            if glasses {
+                commands?.enterEmptyScreenPage()
+                commands?.sendEmptyScreenContent(content: text)
+            }
+            if wrong { feedback.notificationOccurred(.error) }
+            else { UIImpactFeedbackGenerator(style: .medium).impactOccurred() }
+            timer = Task { @MainActor in
+                do { try await Task.sleep(for: .seconds(2)) } catch { return }
+                clear()
+            }
+        case .done:
+            clear()
+            hint = "✓ 照合完了　次の荷物へ"
+            feedback.notificationOccurred(.success)
+        case .busy: hint = "照合中です。先に棚を読み取ってください"
+        case .unknown: hint = "未登録のコードです"
+        case .idle: hint = "先に荷物をスキャン"
+        }
+    }
+}
