@@ -73,6 +73,13 @@ struct Panel: View {
     var body: some View {
         NavigationStack {
             Form {
+                Image("SabakeruLogo")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(maxHeight: 106)
+                    .frame(maxWidth: .infinity)
+                    .accessibilityLabel("SABAKERU")
+                    .listRowBackground(Color.white)
                 Section {
                     NavigationLink {
                         SortPanel(commands: commands)
@@ -131,6 +138,7 @@ struct Panel: View {
                         .disabled(commands == nil)
                 }.disabled(!cards.isEmpty)
             }.navigationTitle("SABAKERU")
+                .toolbar(.hidden, for: .navigationBar)
                 .scrollDismissesKeyboard(.immediately)
         }.onAppear {
             guard observer == nil else { return }
