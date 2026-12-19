@@ -3,7 +3,6 @@ import VisionKit
 
 struct Reader: UIViewControllerRepresentable {
     let mode: SortMode
-    var closeMode: Bool { mode != .phone }
     let parcel: String?
     let target: String?
     let initialCode: String?
@@ -69,7 +68,7 @@ struct Reader: UIViewControllerRepresentable {
             guard let code else { return }
             pending = Task { @MainActor [weak self] in
                 do { try await Task.sleep(for: .milliseconds(delay)) } catch { return }
-                guard let self, self.owner.closeMode, self.candidate == code else { return }
+                guard let self, self.candidate == code else { return }
                 self.deliver(code)
             }
         }
@@ -81,46 +80,29 @@ struct Reader: UIViewControllerRepresentable {
         func inspect(_ scanner: DataScannerViewController, _ items: [RecognizedItem]) {
             let b = scanner.view.bounds
             guard min(b.width, b.height) > 0 else { return }
-            if owner.closeMode {
-                var marks: [ShelfMark] = []
-                let codes = items.compactMap { item -> CloseCode? in
-                    guard case .barcode(let bar) = item, let value = bar.payloadStringValue else { return nil }
-                    let r = bar.bounds
-                    let width = hypot(r.topLeft.x - r.topRight.x, r.topLeft.y - r.topRight.y)
-                    let height = hypot(r.topLeft.x - r.bottomLeft.x, r.topLeft.y - r.bottomLeft.y)
-                    if owner.mode == .camera && value.hasPrefix("S") {
-                        let point = CGPoint(x: (r.topLeft.x + r.bottomRight.x)/2,
-                                            y: (r.topLeft.y + r.bottomRight.y)/2)
-                        marks.append(ShelfMark(id: String(value.dropFirst()), center: point, side: min(width, height)))
-                    }
-                    // A bottle's linear barcode is much wider than it is tall.
-                    let extent = Sorting.isJAN(value) ? max(width, height) : min(width, height)
-                    return CloseCode(code: value, size: extent / min(b.width, b.height))
+            var marks: [ShelfMark] = []
+            let codes = items.compactMap { item -> CloseCode? in
+                guard case .barcode(let bar) = item, let value = bar.payloadStringValue else { return nil }
+                let r = bar.bounds
+                let width = hypot(r.topLeft.x - r.topRight.x, r.topLeft.y - r.topRight.y)
+                let height = hypot(r.topLeft.x - r.bottomLeft.x, r.topLeft.y - r.bottomLeft.y)
+                if owner.mode == .camera && value.hasPrefix("S") {
+                    let point = CGPoint(x: (r.topLeft.x + r.bottomRight.x)/2,
+                                        y: (r.topLeft.y + r.bottomRight.y)/2)
+                    marks.append(ShelfMark(id: String(value.dropFirst()), center: point, side: min(width, height)))
                 }
-                let code = CloseCode.select(codes, parcel: owner.parcel, mode: owner.mode)
-                if owner.mode == .camera {
-                    navigate(marks, aim: CGPoint(x: b.midX, y: b.midY))
-                }
-                if code == nil && leftAt == nil { leftAt = ProcessInfo.processInfo.systemUptime }
-                // A single large code is unambiguous. Keep a brief dwell for smaller candidates.
-                let clearHit = codes.count == 1 && codes[0].size >= 0.36
-                confirm(code, delay: owner.mode == .fixed ? (clearHit ? 0 : 60) : 180)
-                return
+                // A bottle's linear barcode is much wider than it is tall.
+                let extent = Sorting.isJAN(value) ? max(width, height) : min(width, height)
+                return CloseCode(code: value, size: extent / min(b.width, b.height))
             }
-            let aim = CGPoint(x: b.midX, y: b.midY)
-            let hits = items.compactMap { item -> (String, CGFloat)? in
-                guard case .barcode(let barcode) = item, let code = barcode.payloadStringValue else { return nil }
-                let r = barcode.bounds
-                let distance = hypot((r.topLeft.x + r.bottomRight.x)/2 - aim.x,
-                                     (r.topLeft.y + r.bottomRight.y)/2 - aim.y)
-                return distance < 42 ? (code, distance) : nil
+            let code = CloseCode.select(codes, parcel: owner.parcel, mode: owner.mode)
+            if owner.mode == .camera {
+                navigate(marks, aim: CGPoint(x: b.midX, y: b.midY))
             }
-            let now = ProcessInfo.processInfo.systemUptime
-            guard let code = hits.min(by: { $0.1 < $1.1 })?.0 else {
-                if leftAt == nil { leftAt = now }
-                return
-            }
-            deliver(code)
+            if code == nil && leftAt == nil { leftAt = ProcessInfo.processInfo.systemUptime }
+            // A single large code is unambiguous. Keep a brief dwell for smaller candidates.
+            let clearHit = codes.count == 1 && codes[0].size >= 0.36
+            confirm(code, delay: owner.mode.fixedGuidance ? (clearHit ? 0 : 60) : 180)
         }
         func deliver(_ code: String) {
             let now = ProcessInfo.processInfo.systemUptime

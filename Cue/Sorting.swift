@@ -5,6 +5,8 @@ enum SortMode: String, CaseIterable {
     case phone = "iPhone"
     case fixed = "A 固定案内"
     case camera = "B カメラ誘導"
+
+    var fixedGuidance: Bool { self != .camera }
 }
 
 // Upright demo rack: A1 B1 C1 / A2 B2 C2. Coordinates are preview points.
@@ -76,9 +78,9 @@ struct CloseCode {
 
     static func select(_ codes: [CloseCode], parcel: String?, mode: SortMode = .camera) -> String? {
         let ranked = codes.sorted { $0.size > $1.size }
-        guard let first = ranked.first, first.size >= (mode == .fixed ? 0.24 : 0.30) else { return nil }
+        guard let first = ranked.first, first.size >= (mode.fixedGuidance ? 0.24 : 0.30) else { return nil }
         if ranked.count > 1 && first.size < ranked[1].size * 1.25 { return nil }
-        if mode == .fixed && (Sorting.routes[first.code] != nil || Sorting.isJAN(first.code)) {
+        if mode.fixedGuidance && (Sorting.routes[first.code] != nil || Sorting.isJAN(first.code)) {
             return first.code
         }
         if let parcel {
@@ -122,11 +124,11 @@ struct Sorting {
         confirmed = false
         counted = false
     }
-    mutating func read(_ code: String, at now: Double, products: [String:String] = [:], mode: SortMode = .phone) -> Event {
+    mutating func read(_ code: String, at now: Double, products: [String:String] = [:], mode: SortMode = .camera) -> Event {
         let registered = Self.isJAN(code) ? products[code] : nil
         if let shelf = Self.routes[code] ?? registered, ShelfMark.grid[shelf] != nil {
             // After successful sorting, even the same JAN starts a new unit.
-            if mode == .fixed && (counted || parcel != code) { cancel() }
+            if mode.fixedGuidance && (counted || parcel != code) { cancel() }
             if let parcel {
                 guard parcel == code else { return .busy }
                 metrics.repeats += 1
@@ -151,7 +153,7 @@ struct Sorting {
             metrics.seconds += now - start
             counted = true
         }
-        if mode == .fixed { confirmed = true } else { cancel() }
+        if mode.fixedGuidance { confirmed = true } else { cancel() }
         return .done
     }
 }

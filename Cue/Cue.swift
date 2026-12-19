@@ -13,7 +13,15 @@ struct SabakeruApp: App {
         SaberaIOS.initialize(productImage: UIImage(systemName: "eyeglasses")!)
     }
     var body: some Scene {
-        WindowGroup { Panel() }
+        WindowGroup {
+            #if targetEnvironment(simulator)
+            if ProcessInfo.processInfo.arguments.contains("-sortReplay") {
+                SortReplay()
+            } else { Panel() }
+            #else
+            Panel()
+            #endif
+        }
             .onChange(of: phase) { _, next in
                 if next == .active { SaberaIOS.onAppActivated() }
             }
@@ -27,6 +35,7 @@ struct Panel: View {
     @State private var status = ""
     @State private var mode: SortMode = .fixed
     @State private var busy = false
+    @State private var captureMode = false
     @State private var showScanner = false
     @State private var confirmDisconnect = false
     @State private var sessions: [SortMode: Sorting] = [:]
@@ -51,6 +60,12 @@ struct Panel: View {
                     if mode != .phone {
                         Toggle("眼鏡に大きく表示", isOn: $largeSigns)
                             .font(.subheadline).tint(.signal)
+                        DisclosureGroup("発表用の画面取得") {
+                            Toggle("グラスの静止画を取得可能にする", isOn: $captureMode)
+                                .disabled(client != nil || busy).tint(.signal)
+                            Text("対応する開発機専用。切断してから設定し、再接続してください。オンの間はログを購読し、グラスが深いスリープに入りません。")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }.font(.subheadline)
                     }
                 }.padding(.horizontal, 22).padding(.bottom, 18)
             }
@@ -67,7 +82,7 @@ struct Panel: View {
                 }.disabled(busy).padding(.horizontal, 22).padding(.vertical, 10).background(.white)
             }
             .navigationDestination(isPresented: $showScanner) {
-                SortPanel(commands: commands, mode: $mode, sessions: $sessions)
+                SortPanel(commands: commands, captureClient: captureMode ? client : nil, mode: $mode, sessions: $sessions)
             }
             .toolbar(.hidden, for: .navigationBar)
         }
@@ -121,6 +136,8 @@ struct Panel: View {
         guard !busy else { return }
         busy = true
         status = ""
+        GlassesSDK.shared.setProd(isProd: !captureMode)
+        GlassesSDK.shared.setSubscribeDeviceLogOnConnect(enabled: captureMode)
         manager.showAutomaticSelectionDialog(context: GlassContext()) { _, error in
             DispatchQueue.main.async { busy = false; status = error?.localizedDescription ?? "" }
         }

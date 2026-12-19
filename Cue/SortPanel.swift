@@ -7,6 +7,9 @@ struct SortPanel: View {
     @Environment(\.scenePhase) private var phase
     @State private var previousIdleTimer: Bool?
     let commands: CommandManager?
+    let captureClient: GlassClient?
+    @State private var capturing = false
+    @State private var preview: UIImage?
     @Binding var mode: SortMode
     @Binding var sessions: [SortMode: Sorting]
     @State private var confirmReset = false
@@ -16,7 +19,7 @@ struct SortPanel: View {
     private var glasses: Bool { mode != .phone }
     @State private var allowed = false
     @State private var error = ""
-    @State private var hint = "荷物を中央の円に合わせる"
+    @State private var hint = "カメラを商品のコードに近づける"
     @State private var destination = ""
     @State private var timer: Task<Void, Never>?
     @State private var active = false
@@ -24,6 +27,13 @@ struct SortPanel: View {
     @AppStorage("largeSigns") private var largeSigns = true
     @State private var canvasVisible = false
     private var current: Sorting { sessions[mode] ?? Sorting() }
+
+    private var scanner: some View {
+        Reader(mode: mode, parcel: current.parcel, target: current.target, initialCode: initialCode,
+               guide: guide, read: { [mode] code in
+                   if self.mode == mode { scan(code) }
+               }, fail: { error = $0 })
+    }
 
     var body: some View {
         ScrollView {
@@ -66,20 +76,24 @@ struct SortPanel: View {
                 } else if !error.isEmpty {
                     ContentUnavailableView("カメラを使用できません", systemImage: "camera", description: Text(error))
                 } else if allowed {
-                    Reader(mode: mode, parcel: current.parcel, target: current.target, initialCode: initialCode, guide: guide, read: { [mode] code in
-                        if self.mode == mode { scan(code) }
-                    }, fail: { error = $0 })
+                    Group {
+                        #if targetEnvironment(simulator)
+                        if ProcessInfo.processInfo.arguments.contains("-sortReplay") {
+                            ReplayRack(scan: scan)
+                        } else { scanner }
+                        #else
+                        scanner
+                        #endif
+                    }
                         .id(mode)
                         .frame(height: 258).clipShape(RoundedRectangle(cornerRadius: 20))
-                        .overlay {
-                            if !glasses {
-                                Circle().stroke(Color.signal, lineWidth: 3).frame(width: 84, height: 84)
-                                    .overlay(Image(systemName: "plus").foregroundStyle(.white))
-                            }
-                        }.allowsHitTesting(false)
+                        .allowsHitTesting(false)
                 }
                 if registering == nil && allowed && error.isEmpty && (!glasses || commands != nil) {
                     instruction
+                    if glasses, let captureClient {
+                        CapturePanel(client: captureClient, capturing: $capturing)
+                    }
                 }
                 HStack(spacing: 0) {
                     metric("完了", String(current.metrics.count))
@@ -130,6 +144,12 @@ struct SortPanel: View {
             keepAwake(active && next == .active)
         }
         .task {
+            #if targetEnvironment(simulator)
+            if ProcessInfo.processInfo.arguments.contains("-sortReplay") {
+                allowed = true
+                return
+            }
+            #endif
             guard DataScannerViewController.isSupported else { error = "この端末は読み取り非対応です"; return }
             allowed = await AVCaptureDevice.requestAccess(for: .video)
             if !allowed { error = "設定でSABAKERUのカメラを許可し、画面を開き直してください" }
@@ -163,13 +183,19 @@ struct SortPanel: View {
                     .font(.subheadline.bold()).foregroundStyle(accent)
                 Spacer()
                 if current.parcel != nil {
-                    Button(current.confirmed ? "終了" : "取消") { resetParcel() }
+                    Button(current.confirmed ? "終了" : "取消") { resetParcel() }.disabled(capturing)
                         .font(.subheadline).buttonStyle(.bordered).tint(.white)
                 }
             }
-            Text(destination.isEmpty ? hint : destination)
-                .font(destination.isEmpty ? .headline : .system(size: 40, weight: .heavy))
-                .minimumScaleFactor(0.6).lineLimit(2)
+            if let preview {
+                Image(uiImage: preview).resizable().scaledToFit()
+                    .frame(maxWidth: .infinity, maxHeight: 126)
+                    .accessibilityLabel(destination)
+            } else {
+                Text(destination.isEmpty ? hint : destination)
+                    .font(destination.isEmpty ? .headline : .system(size: 40, weight: .heavy))
+                    .minimumScaleFactor(0.6).lineLimit(2)
+            }
             if let parcel = current.parcel {
                 Text("商品  " + parcel).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
             }
@@ -207,13 +233,14 @@ struct SortPanel: View {
             commands?.clearCanvas()
         }
         else if glasses && !destination.isEmpty { commands?.sendEmptyScreenContent(content: " ") }
+        preview = nil
         canvasVisible = false
         destination = ""
     }
 
     func display(_ text: String, on commands: CommandManager) {
         if largeSigns {
-            GlassSign.send(text, to: commands)
+            preview = GlassSign.render(text, commands: commands)
             canvasVisible = true
         } else {
             commands.enterEmptyScreenPage()
@@ -222,7 +249,7 @@ struct SortPanel: View {
     }
 
     func guide(_ parcel: String, _ direction: String?) {
-        guard active, mode == .camera, current.parcel == parcel, let commands,
+        guard active, !capturing, mode == .camera, current.parcel == parcel, let commands,
               let shelf = current.target else { return }
         guard let direction else {
             if guiding { clear() }
@@ -242,12 +269,12 @@ struct SortPanel: View {
         initialCode = nil
         clear()
         sessions[mode]?.cancel()
-        hint = glasses ? "背面カメラを荷物のQRに近づける" : "荷物を中央の円に合わせる"
+        hint = "カメラを商品のコードに近づける"
     }
 
     func scan(_ code: String) {
-        guard active, !confirmReset, registering == nil, !glasses || commands != nil else { return }
-        if (mode == .fixed || current.parcel == nil) && Sorting.isJAN(code) && products[code] == nil {
+        guard active, !capturing, !confirmReset, registering == nil, !glasses || commands != nil else { return }
+        if (mode.fixedGuidance || current.parcel == nil) && Sorting.isJAN(code) && products[code] == nil {
             resetParcel()
             registering = code
             return
@@ -262,16 +289,17 @@ struct SortPanel: View {
             timer?.cancel()
             hint = wrong ? "棚が違います" : "棚をスキャン"
             var text = wrong ? "×  正解 " + shelf : "棚   " + shelf
-            if mode == .fixed, let arrow = ShelfMark.fixedDirection(
+            if mode.fixedGuidance, let arrow = ShelfMark.fixedDirection(
                 target: shelf, from: wrong ? String(code.dropFirst()) : nil
             ) {
                 text = (wrong ? "× " : "") + arrow + "  " + shelf
             }
             destination = mode == .camera ? (wrong ? "棚が違います" : "眼鏡に送信") : text
             if glasses, let commands { display(text, on: commands) }
+            else { preview = GlassSign.render(text, commands: nil) }
             if wrong { feedback.notificationOccurred(.error) }
             else { UIImpactFeedbackGenerator(style: .medium).impactOccurred() }
-            if mode == .fixed { return }
+            if mode.fixedGuidance { return }
             timer = Task { @MainActor in
                 do { try await Task.sleep(for: .seconds(2)) } catch { return }
                 clear()
@@ -280,16 +308,15 @@ struct SortPanel: View {
             initialCode = nil
             timer?.cancel()
             guiding = false
-            if glasses, let commands {
-                destination = "○"
-                display(destination, on: commands)
-                timer = Task { @MainActor in
-                    do { try await Task.sleep(for: .seconds(1)) } catch { return }
-                    guard !Task.isCancelled, destination == "○" else { return }
-                    clear()
-                }
-            } else { clear() }
-            hint = mode == .fixed ? "次の商品、または棚をスキャン" : "✓ 照合完了　次の荷物へ"
+            destination = "○"
+            if glasses, let commands { display(destination, on: commands) }
+            else { preview = GlassSign.render(destination, commands: nil) }
+            timer = Task { @MainActor in
+                do { try await Task.sleep(for: .seconds(1)) } catch { return }
+                guard !Task.isCancelled, destination == "○" else { return }
+                clear()
+            }
+            hint = mode.fixedGuidance ? "次の商品、または棚をスキャン" : "✓ 照合完了　次の荷物へ"
             feedback.notificationOccurred(.success)
         case .alreadyConfirmed: return
         case .busy: hint = "照合中です。先に棚を読み取ってください"

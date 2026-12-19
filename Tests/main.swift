@@ -107,3 +107,16 @@ assert(CloseCode.select([small], parcel: "P02", mode: .camera) == nil)
 assert(CloseCode.select([p, shelf], parcel: "P02", mode: .fixed) == nil)
 assert(CloseCode.select([shelf], parcel: nil, mode: .fixed) == nil)
 print("Fixed mode interrupts, correction and counting OK")
+
+for mode in [SortMode.phone, .fixed] {
+    var run = Sorting()
+    assert(CloseCode.select([small], parcel: nil, mode: mode) == jan)
+    assert(run.read("P01", at: 1, mode: mode) == .guide("B2"))
+    assert(run.read("P03", at: 2, mode: mode) == .guide("C1"))
+    assert(run.read("SC1", at: 3, mode: mode) == .done)
+    assert(run.read("SC1", at: 4, mode: mode) == .alreadyConfirmed)
+    assert(run.read("SC2", at: 5, mode: mode) == .wrong("C1"))
+    assert(run.read("SC1", at: 6, mode: mode) == .done)
+    assert(run.metrics.count == 1 && run.metrics.average == 1 && run.metrics.errors == 1)
+}
+print("Phone / A parity OK")
