@@ -32,7 +32,11 @@ struct SortPanel: View {
         Reader(mode: mode, parcel: current.parcel, target: current.target, initialCode: initialCode,
                guide: guide, read: { [mode] code in
                    if self.mode == mode { scan(code) }
-               }, fail: { error = $0 })
+               }, fail: { [mode] message in
+                   guard active, self.mode == mode else { return }
+                   error = message
+                   resetParcel()
+               })
     }
 
     var body: some View {
@@ -251,7 +255,7 @@ struct SortPanel: View {
     }
 
     func guide(_ parcel: String, _ direction: String?) {
-        guard active, !capturing, mode == .camera, current.parcel == parcel, let commands,
+        guard active, error.isEmpty, !capturing, mode == .camera, current.parcel == parcel, let commands,
               let shelf = current.target else { return }
         guard let direction else {
             if guiding { clear() }
@@ -275,7 +279,7 @@ struct SortPanel: View {
     }
 
     func scan(_ code: String) {
-        guard active, !capturing, !confirmReset, registering == nil, !glasses || commands != nil else { return }
+        guard active, error.isEmpty, !capturing, !confirmReset, registering == nil, !glasses || commands != nil else { return }
         if (mode.fixedGuidance || current.parcel == nil) && Sorting.isJAN(code) && products[code] == nil {
             resetParcel()
             registering = code
